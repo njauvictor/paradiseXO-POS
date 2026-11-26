@@ -1,0 +1,19 @@
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: true
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "convex/**/*.ts"
+      instructions: |
+        - Verify every public and internal query, mutation, and action uses strict `v.*` argument validators.
+        - Flag any mutation or action modifying orders, payments, inventory, or shifts that fails to log an entry via `auditLog`.
+        - Verify sensitive fields (`phoneNumber`, `mpesaReceiptNumber`, `customerName`) are never logged in plain text outside `piiFields`.
+        - Require corresponding unit/integration tests in `convex/*.test.ts` using `setupPosTest()` for every new or modified Convex function.
+    - path: "src/routes/**/*.tsx"
+      instructions: |
+        - Ensure POS terminal actions handle loading, offline/network errors, and optimistic UI rollbacks gracefully.
+        - Verify `posthog.identify` is called on cashier PIN unlock and `posthog.reset` is called on terminal lock.
