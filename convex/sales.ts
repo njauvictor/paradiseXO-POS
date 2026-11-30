@@ -165,6 +165,213 @@ export const dispatchOrder = mutation({
   },
 });
 
+// Dispatch a subset of an order's items — the counter ticks off products as
+// they leave the bar. Stock debits per item; the order flips to "dispatched"
+// only once nothing is left awaiting dispatch.
+export const dispatchOrderItems = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    orderId: v.id("orders"),
+    itemIds: v.array(v.id("orderItems")),
+  },
+  returns: v.object({ dispatched: v.number(), remaining: v.number() }),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, DISPATCH_ROLES);
+    const order = await ctx.db.get("orders", args.orderId);
+    if (order === null) throw new ConvexError("Order not found");
+    if (order.status !== "sent") {
+      throw new ConvexError(`Order is ${order.status} — can't dispatch`);
+    }
+
+    const items = await ctx.db
+      .query("orderItems")
+      .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
+      .collect();
+    const wanted = new Set<Id<"orderItems">>(args.itemIds);
+    const targets = items.filter(
+      (i) =>
+        wanted.has(i._id) &&
+        i.status !== "cancelled" &&
+        i.status !== "served",
+    );
+    if (targets.length === 0) {
+      throw new ConvexError("No matching items awaiting dispatch");
+    }
+
+    const shift = await getOpenShift(ctx, actor.staff._id);
+    const sale = await ensureSale(ctx, order, actor.staff._id, shift?._id);
+
+    const done = new Set<Id<"orderItems">>();
+    for (const item of targets) {
+      const product = await ctx.db.get("products", item.productId);
+      if (product !== null && product.trackStock) {
+        const shotsPerUnit = item.shotsPerUnit ?? product.shotsPerUnit;
+        const qty =
+          item.soldAsShots === true && shotsPerUnit !== undefined
+            ? item.quantity / shotsPerUnit
+            : item.quantity;
+        await applyStockMovement(ctx, {
+          productId: item.productId,
+          type: "sale",
+          quantity: -qty,
+          unitCostCents: product.costCents,
+          orderId: order._id,
+          saleId: sale._id,
+          shiftId: shift?._id,
+          createdByStaffId: actor.staff._id,
+        });
+      }
+      await ctx.db.patch("orderItems", item._id, { status: "served" });
+      done.add(item._id);
+    }
+
+    const remaining = items.filter(
+      (i) =>
+        i.status !== "cancelled" &&
+        i.status !== "served" &&
+        !done.has(i._id),
+    ).length;
+
+    if (remaining === 0) {
+      await ctx.db.patch("orders", order._id, { status: "dispatched" });
+      if (order.billId !== undefined) {
+        await logBillEvent(ctx, {
+          billId: order.billId,
+          orderId: order._id,
+          type: "order_dispatched",
+          staffId: actor.staff._id,
+          summary: `${order.orderNumber} fully dispatched — stock debited`,
+        });
+      }
+      await logAudit(ctx, actor, {
+        action: "order.dispatched",
+        category: "order",
+        summary: `${order.orderNumber} dispatched${order.billNumber ? ` · ${order.billNumber}` : ""} — ${targets.length} item(s), stock debited`,
+        resourceType: "orders",
+        resourceId: order._id,
+        metadata: { saleId: sale._id, billId: order.billId, items: targets.length },
+      });
+    } else {
+      if (order.billId !== undefined) {
+        await logBillEvent(ctx, {
+          billId: order.billId,
+          orderId: order._id,
+          type: "items_dispatched",
+          staffId: actor.staff._id,
+          summary: `${order.orderNumber}: ${targets.length} item(s) dispatched — ${remaining} remaining`,
+        });
+      }
+      await logAudit(ctx, actor, {
+        action: "order.items_dispatched",
+        category: "order",
+        summary: `${order.orderNumber}: dispatched ${targets.map((i) => i.productName).join(", ")} — ${remaining} item(s) remaining`,
+        resourceType: "orders",
+        resourceId: order._id,
+        metadata: { saleId: sale._id, billId: order.billId, items: targets.length, remaining },
+      });
+    }
+    return { dispatched: targets.length, remaining };
+  },
+});
+
+// Cancel a single item that hasn't been dispatched yet — e.g. the customer
+// sent back one drink while the rest of the order still goes out.
+export const cancelOrderItem = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    orderId: v.id("orders"),
+    itemId: v.id("orderItems"),
+    reason: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, DISPATCH_ROLES);
+    const order = await ctx.db.get("orders", args.orderId);
+    if (order === null) throw new ConvexError("Order not found");
+    if (order.status !== "sent") {
+      throw new ConvexError(
+        order.status === "dispatched" || order.status === "closed"
+          ? "Order already dispatched — use returns instead"
+          : `Order is ${order.status} — can't cancel items`,
+      );
+    }
+    const item = await ctx.db.get("orderItems", args.itemId);
+    if (item === null || item.orderId !== args.orderId) {
+      throw new ConvexError("Order item not found");
+    }
+    if (item.status === "cancelled") {
+      throw new ConvexError("Item is already cancelled");
+    }
+    if (item.status === "served") {
+      throw new ConvexError("Item already dispatched — use returns instead");
+    }
+
+    await ctx.db.patch("orderItems", item._id, { status: "cancelled" });
+    await recomputeOrderTotals(ctx, args.orderId);
+    const fresh = (await ctx.db.get("orders", args.orderId))!;
+
+    // Keep the sale in sync if an earlier partial dispatch created one.
+    const sale = await ctx.db
+      .query("sales")
+      .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
+      .unique();
+    if (sale !== null) {
+      await ctx.db.patch("sales", sale._id, {
+        subtotalCents: fresh.subtotalCents,
+        discountCents: fresh.discountCents,
+        totalCents: fresh.totalCents,
+      });
+      await recomputeSalePayment(ctx, { ...sale, totalCents: fresh.totalCents });
+    }
+
+    const items = await ctx.db
+      .query("orderItems")
+      .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
+      .collect();
+    const awaiting = items.filter(
+      (i) => i.status !== "cancelled" && i.status !== "served",
+    );
+    const active = items.filter((i) => i.status !== "cancelled");
+
+    if (awaiting.length === 0) {
+      if (active.length === 0) {
+        // Nothing left at all — the whole order is void.
+        await ctx.db.patch("orders", args.orderId, { status: "cancelled" });
+        await releaseTableForOrder(ctx, fresh);
+        await syncBillStatus(ctx, fresh.billId, actor.staff._id);
+      } else {
+        // Everything remaining was already served — order is done.
+        await ctx.db.patch("orders", args.orderId, { status: "dispatched" });
+      }
+    }
+
+    const reasonText = args.reason !== undefined && args.reason.trim() !== ""
+      ? ` — ${args.reason.trim()}`
+      : "";
+    if (fresh.billId !== undefined) {
+      await logBillEvent(ctx, {
+        billId: fresh.billId,
+        orderId: args.orderId,
+        type: "items_changed",
+        staffId: actor.staff._id,
+        summary: `${order.orderNumber}: cancelled ${item.quantity} × ${item.productName}${reasonText}`,
+      });
+    }
+    await logAudit(ctx, actor, {
+      action: "order.item_cancelled",
+      category: "order",
+      severity: "warning",
+      summary: `${order.orderNumber}: cancelled ${item.quantity} × ${item.productName}${reasonText}`,
+      resourceType: "orders",
+      resourceId: args.orderId,
+      metadata: { itemId: args.itemId, reason: args.reason },
+    });
+    return null;
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Payment — counter/supervisor/admin collects payment directly; the sale
 // reconciles to paid/partially_paid. Waiters record payments via

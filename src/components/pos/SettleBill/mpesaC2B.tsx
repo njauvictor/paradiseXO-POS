@@ -178,7 +178,7 @@ export function MpesaC2bPanel({
       {/* Search filter when receipts exist */}
       {received !== undefined && received.length > 0 ? (
         <div className="relative">
-          <IconSearch className="size-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <IconSearch className="size-3.5 text-zinc-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}

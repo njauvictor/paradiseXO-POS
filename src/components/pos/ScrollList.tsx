@@ -36,7 +36,7 @@ export function ScrollList({
           type="button"
           onClick={() => scroll(-1)}
           aria-label="Scroll up"
-          className="size-6 rounded-md bg-zinc-800/95 border border-zinc-600 text-zinc-200 hover:bg-zinc-600 hover:text-white flex items-center justify-center cursor-pointer shadow-md transition-colors"
+          className="size-6 rounded-md bg-zinc-100/95 border border-zinc-400 text-zinc-800 hover:bg-zinc-300 hover:text-zinc-900 flex items-center justify-center cursor-pointer shadow-md transition-colors"
         >
           <IconChevronUp className="size-4" />
         </button>
@@ -44,7 +44,7 @@ export function ScrollList({
           type="button"
           onClick={() => scroll(1)}
           aria-label="Scroll down"
-          className="size-6 rounded-md bg-zinc-800/95 border border-zinc-600 text-zinc-200 hover:bg-zinc-600 hover:text-white flex items-center justify-center cursor-pointer shadow-md transition-colors"
+          className="size-6 rounded-md bg-zinc-100/95 border border-zinc-400 text-zinc-800 hover:bg-zinc-300 hover:text-zinc-900 flex items-center justify-center cursor-pointer shadow-md transition-colors"
         >
           <IconChevronDown className="size-4" />
         </button>

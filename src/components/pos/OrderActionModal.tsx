@@ -297,30 +297,30 @@ export function OrderActionModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[92vh] flex flex-col p-0 overflow-hidden bg-zinc-950 border-zinc-800 text-zinc-100">
-        <DialogHeader className="p-4 sm:p-5 border-b border-zinc-800 bg-zinc-900/60">
+      <DialogContent className="max-w-xl max-h-[92vh] flex flex-col p-0 overflow-hidden bg-zinc-50 border-zinc-300 text-zinc-900">
+        <DialogHeader className="p-4 sm:p-5 border-b border-zinc-300 bg-white/60">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-base font-black text-zinc-100">
+              <span className="font-mono text-base font-black text-zinc-900">
                 {order.orderNumber}
               </span>
               <Badge
                 variant="outline"
-                className="text-[10px] font-black uppercase text-zinc-400 py-0"
+                className="text-[10px] font-black uppercase text-zinc-600 py-0"
               >
                 {order.status}
               </Badge>
               {order.tableNumber ? (
-                <Badge variant="outline" className="text-[10px] text-emerald-400 py-0">
+                <Badge variant="outline" className="text-[10px] text-emerald-700 py-0">
                   T{order.tableNumber}
                 </Badge>
               ) : null}
             </div>
-            <span className="font-mono text-base font-black tabular-nums text-zinc-100">
+            <span className="font-mono text-base font-black tabular-nums text-zinc-900">
               {formatCents(order.totalCents)}
             </span>
           </div>
-          <DialogDescription className="text-xs text-zinc-400 mt-1">
+          <DialogDescription className="text-xs text-zinc-600 mt-1">
             Order currently on {order.billNumber ?? "Bill"} · opened by {order.waiterName ?? "waiter"}
           </DialogDescription>
         </DialogHeader>
@@ -328,7 +328,7 @@ export function OrderActionModal({
         {/* Tab Selection */}
         <div className="px-4 pt-3">
           <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="w-full">
-            <TabsList className="grid grid-cols-3 h-10 w-full rounded-xl bg-zinc-900 border border-zinc-800 p-1">
+            <TabsList className="grid grid-cols-3 h-10 w-full rounded-xl bg-white border border-zinc-300 p-1">
               <TabsTrigger
                 value="wastage"
                 className="rounded-lg text-xs font-bold gap-1.5 data-[state=active]:bg-rose-600 data-[state=active]:text-white"
@@ -356,12 +356,12 @@ export function OrderActionModal({
             <TabsContent value="wastage" className="pt-3 pb-2 focus-visible:outline-none">
              <ScrollList viewportClassName="max-h-[52vh] pr-8">
              <div className="space-y-3 pb-2">
-              <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-300 space-y-1">
+              <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-700 space-y-1">
                 <p className="font-black flex items-center gap-1.5 text-rose-200">
-                  <IconAlertTriangle className="size-4 text-rose-400" />
+                  <IconAlertTriangle className="size-4 text-rose-700" />
                   Order Destroyed Before Customer Took It
                 </p>
-                <p className="text-[11px] text-rose-300/80 leading-relaxed">
+                <p className="text-[11px] text-rose-700/80 leading-relaxed">
                   Use this when drinks/food were spilled, broken, or ruined before delivery.
                   Stock is logged under wastage loss and the bill total is relieved.
                 </p>
@@ -369,7 +369,7 @@ export function OrderActionModal({
 
               {/* Fast 1-Click Explanation Chips */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold text-zinc-300">
+                <Label className="text-xs font-bold text-zinc-700">
                   Quick Explanation (1-Click):
                 </Label>
                 <div className="flex flex-wrap gap-1.5">
@@ -382,7 +382,7 @@ export function OrderActionModal({
                         "rounded-lg px-2.5 py-1 text-xs font-bold transition-all cursor-pointer border",
                         wasteExplanation === chip
                           ? "bg-rose-500 border-rose-400 text-white shadow-xs"
-                          : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:text-white",
+                          : "bg-white border-zinc-300 text-zinc-700 hover:border-zinc-400 hover:bg-zinc-100 hover:text-zinc-900",
                       )}
                     >
                       {chip}
@@ -393,14 +393,14 @@ export function OrderActionModal({
 
               {/* Custom Explanation Input */}
               <div className="space-y-1">
-                <Label className="text-xs font-bold text-zinc-300">
+                <Label className="text-xs font-bold text-zinc-700">
                   Explanation details:
                 </Label>
                 <Textarea
                   value={wasteExplanation}
                   onChange={(e) => setWasteExplanation(e.target.value)}
                   placeholder="Explain how the order was destroyed / reason for wastage…"
-                  className="rounded-xl bg-zinc-900 border-zinc-800 text-xs min-h-[75px]"
+                  className="rounded-xl bg-white border-zinc-300 text-xs min-h-[75px]"
                 />
               </div>
 
@@ -423,33 +423,33 @@ export function OrderActionModal({
             <TabsContent value="transfer" className="pt-3 pb-2 focus-visible:outline-none">
              <ScrollList viewportClassName="max-h-[52vh] pr-8">
              <div className="space-y-3 pb-2">
-              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300 space-y-1">
+              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-700 space-y-1">
                 <p className="font-black flex items-center gap-1.5 text-amber-200">
-                  <IconArrowsExchange className="size-4 text-amber-400" />
+                  <IconArrowsExchange className="size-4 text-amber-700" />
                   Correcting Order to Its Proper Bill
                 </p>
-                <p className="text-[11px] text-amber-300/80 leading-relaxed">
+                <p className="text-[11px] text-amber-700/80 leading-relaxed">
                   Accidentally placed this order on the wrong bill/table? Select the correct open bill below to move it instantly.
                 </p>
               </div>
 
               {/* Search input for target bill */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold text-zinc-300">
+                <Label className="text-xs font-bold text-zinc-700">
                   Select Destination Bill:
                 </Label>
                 <Input
                   value={searchBill}
                   onChange={(e) => setSearchBill(e.target.value)}
                   placeholder="Filter by bill #, customer, table, waiter…"
-                  className="h-9 rounded-xl bg-zinc-900 border-zinc-800 text-xs font-medium"
+                  className="h-9 rounded-xl bg-white border-zinc-300 text-xs font-medium"
                 />
               </div>
 
               {/* Destination bills list */}
               <div className="space-y-1.5">
                 {filteredTransferBills.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-zinc-500 rounded-xl border border-dashed border-zinc-800">
+                  <div className="p-6 text-center text-xs text-zinc-500 rounded-xl border border-dashed border-zinc-300">
                     No matching open bills available to receive this order.
                   </div>
                 ) : (
@@ -463,8 +463,8 @@ export function OrderActionModal({
                         className={cn(
                           "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-xs",
                           isSelected
-                            ? "border-amber-500 bg-amber-950/30 text-zinc-100"
-                            : "border-zinc-800/80 bg-zinc-900/60 hover:border-zinc-700 text-zinc-300",
+                            ? "border-amber-500 bg-amber-950/30 text-zinc-900"
+                            : "border-zinc-300/80 bg-white/60 hover:border-zinc-300 text-zinc-700",
                         )}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -473,7 +473,7 @@ export function OrderActionModal({
                               "size-4 rounded-full border flex items-center justify-center shrink-0",
                               isSelected
                                 ? "border-amber-400 bg-amber-500"
-                                : "border-zinc-700",
+                                : "border-zinc-300",
                             )}
                           >
                             {isSelected ? <div className="size-1.5 rounded-full bg-white" /> : null}
@@ -485,7 +485,7 @@ export function OrderActionModal({
                                 {b.customerName ?? `Table ${b.tableNumber ?? "Tab"}`}
                               </span>
                               {b.tableNumber ? (
-                                <Badge variant="outline" className="text-[9px] py-0 text-emerald-400">
+                                <Badge variant="outline" className="text-[9px] py-0 text-emerald-700">
                                   T{b.tableNumber}
                                 </Badge>
                               ) : null}
@@ -496,7 +496,7 @@ export function OrderActionModal({
                           </div>
                         </div>
 
-                        <span className="font-mono font-bold tabular-nums text-zinc-200 shrink-0">
+                        <span className="font-mono font-bold tabular-nums text-zinc-800 shrink-0">
                           {formatCents(b.totalCents)}
                         </span>
                       </div>
@@ -528,15 +528,15 @@ export function OrderActionModal({
               {order.pendingReturnId ? (
                 <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-black text-amber-400 flex items-center gap-1.5">
+                    <p className="text-xs font-black text-amber-700 flex items-center gap-1.5">
                       <IconClock className="size-4 animate-spin" />
                       Return Request Pending Counter Confirmation
                     </p>
-                    <Badge variant="outline" className="border-amber-500 text-amber-400 text-[9px]">
+                    <Badge variant="outline" className="border-amber-500 text-amber-700 text-[9px]">
                       Awaiting Counter
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-zinc-300">
+                  <p className="text-[11px] text-zinc-700">
                     A return request was already submitted for this order.
                   </p>
                   {canConfirmReturnDirectly ? (
@@ -550,7 +550,7 @@ export function OrderActionModal({
                       <span>{returnPending ? "Approving…" : "Approve Return Now (Counter)"}</span>
                     </Button>
                   ) : (
-                    <p className="text-[10px] text-amber-400 font-bold italic">
+                    <p className="text-[10px] text-amber-700 font-bold italic">
                       Please ask the counter operator to approve the return.
                     </p>
                   )}
@@ -562,8 +562,8 @@ export function OrderActionModal({
                 className={cn(
                   "rounded-xl border p-3 text-xs space-y-1",
                   canConfirmReturnDirectly
-                    ? "border-sky-500/30 bg-sky-950/20 text-sky-300"
-                    : "border-amber-500/30 bg-amber-950/20 text-amber-300",
+                    ? "border-sky-500/30 bg-sky-950/20 text-sky-700"
+                    : "border-amber-500/30 bg-amber-950/20 text-amber-700",
                 )}
               >
                 <p className="font-black flex items-center gap-1.5">
@@ -580,22 +580,22 @@ export function OrderActionModal({
               </div>
 
               {!isDispatchedOrClosed ? (
-                <div className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 text-center text-xs text-zinc-400 space-y-2">
+                <div className="p-4 rounded-xl bg-white border border-zinc-300 text-center text-xs text-zinc-600 space-y-2">
                   <p>
-                    This order is <strong className="text-zinc-200">{order.status}</strong> (not dispatched yet).
+                    This order is <strong className="text-zinc-800">{order.status}</strong> (not dispatched yet).
                   </p>
                   <p className="text-[11px] text-zinc-500">
                     Returns apply to dispatched or served orders. If destroyed before delivery, use the <strong>Wastage</strong> tab.
                   </p>
                 </div>
               ) : returnableItems.length === 0 ? (
-                <div className="p-6 text-center text-xs text-zinc-500 rounded-xl border border-dashed border-zinc-800">
+                <div className="p-6 text-center text-xs text-zinc-500 rounded-xl border border-dashed border-zinc-300">
                   All items on this order have already been returned.
                 </div>
               ) : (
                 <>
                   <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-zinc-300">
+                    <Label className="text-xs font-bold text-zinc-700">
                       Items to Return:
                     </Label>
                     <Button
@@ -603,7 +603,7 @@ export function OrderActionModal({
                       size="sm"
                       variant="ghost"
                       onClick={handleSelectAllReturn}
-                      className="h-6 text-[11px] text-sky-400 hover:text-sky-300 px-2 cursor-pointer"
+                      className="h-6 text-[11px] text-sky-700 hover:text-sky-700 px-2 cursor-pointer"
                     >
                       Select Entire Order
                     </Button>
@@ -618,10 +618,10 @@ export function OrderActionModal({
                       return (
                         <div
                           key={item._id}
-                          className="flex items-center justify-between p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs"
+                          className="flex items-center justify-between p-2 rounded-xl bg-white border border-zinc-300 text-xs"
                         >
                           <div className="min-w-0 pr-2">
-                            <span className="font-bold text-zinc-200 truncate block">
+                            <span className="font-bold text-zinc-800 truncate block">
                               {item.productName}
                             </span>
                             <span className="text-[10px] text-zinc-500 font-mono">
@@ -630,7 +630,7 @@ export function OrderActionModal({
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <div className="flex items-center rounded-lg bg-zinc-800 border border-zinc-700 overflow-hidden">
+                            <div className="flex items-center rounded-lg bg-zinc-100 border border-zinc-300 overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -640,11 +640,11 @@ export function OrderActionModal({
                                   }))
                                 }
                                 disabled={currQty <= 0}
-                                className="size-6 flex items-center justify-center text-zinc-400 hover:text-white disabled:opacity-30 cursor-pointer"
+                                className="size-6 flex items-center justify-center text-zinc-600 hover:text-zinc-900 disabled:opacity-30 cursor-pointer"
                               >
                                 -
                               </button>
-                              <span className="w-6 text-center font-bold text-xs font-mono text-zinc-100">
+                              <span className="w-6 text-center font-bold text-xs font-mono text-zinc-900">
                                 {currQty}
                               </span>
                               <button
@@ -656,7 +656,7 @@ export function OrderActionModal({
                                   }))
                                 }
                                 disabled={currQty >= maxQty}
-                                className="size-6 flex items-center justify-center text-zinc-400 hover:text-white disabled:opacity-30 cursor-pointer"
+                                className="size-6 flex items-center justify-center text-zinc-600 hover:text-zinc-900 disabled:opacity-30 cursor-pointer"
                               >
                                 +
                               </button>
@@ -669,7 +669,7 @@ export function OrderActionModal({
 
                   {/* Quick Return Reason Chips */}
                   <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-300">
+                    <Label className="text-xs font-bold text-zinc-700">
                       Reason for Return (1-Click):
                     </Label>
                     <div className="flex flex-wrap gap-1.5">
@@ -682,7 +682,7 @@ export function OrderActionModal({
                             "rounded-lg px-2 py-0.5 text-[11px] font-bold transition-all cursor-pointer border",
                             returnReason === chip
                               ? "bg-sky-500 border-sky-400 text-white"
-                              : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700",
+                              : "bg-white border-zinc-300 text-zinc-700 hover:border-zinc-300",
                           )}
                         >
                           {chip}

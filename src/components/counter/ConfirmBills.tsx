@@ -42,7 +42,7 @@ const METHOD_STYLE: Record<string, { label: string; className: string }> = {
   },
   other: {
     label: "Other",
-    className: "border-transparent bg-zinc-500 text-white",
+    className: "border-transparent bg-zinc-400 text-white",
   },
 }
 
@@ -263,7 +263,7 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
       </div>
 
       {queue === "returns" ? (
-        <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300">
+        <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700">
           Waiters flagged items as returned — confirm you physically received
           the goods. Adjust quantities if needed, then confirm to update stock,
           the bill and any refund.
@@ -275,7 +275,7 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
             : "Verify the M-Pesa SMS — enter the customer name, transaction code and time."}
         </p>
       ) : (
-        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300">
+        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700">
           Verify the cash is physically in the drawer before confirming.
         </p>
       )}

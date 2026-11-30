@@ -452,7 +452,7 @@ export function OrderScreen({
           resetDraft()
           onBack()
         }}
-        className="absolute bottom-5 left-5 z-20 flex size-10 cursor-pointer items-center justify-center rounded-full border bg-card/90 text-foreground shadow-md backdrop-blur transition-colors hover:bg-muted"
+        className="absolute bottom-5 left-5 z-20 flex size-10 cursor-pointer items-center justify-center rounded-full border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
         aria-label="Go back"
       >
         <IconArrowLeft className="size-5" />
@@ -585,9 +585,9 @@ export function OrderScreen({
                       loading="lazy"
                     />
                   ) : (
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted to-muted" />
+                    <div className="absolute inset-0 bg-muted" />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                  <div className="absolute inset-0 bg-black/60" />
                   <span className="relative line-clamp-2 text-[9px] font-black leading-tight text-white drop-shadow">
                     {c.name}
                   </span>
@@ -665,7 +665,7 @@ export function OrderScreen({
                 type="button"
                 onClick={() => scrollGrid("up")}
                 aria-label="Scroll products up"
-                className="pointer-events-auto flex size-9 cursor-pointer items-center justify-center rounded-full border bg-card/90 text-foreground shadow-md backdrop-blur transition-colors hover:bg-muted"
+                className="pointer-events-auto flex size-9 cursor-pointer items-center justify-center rounded-full border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
               >
                 <IconChevronUp className="size-5" />
               </button>
@@ -673,7 +673,7 @@ export function OrderScreen({
                 type="button"
                 onClick={() => scrollGrid("down")}
                 aria-label="Scroll products down"
-                className="pointer-events-auto flex size-9 cursor-pointer items-center justify-center rounded-full border bg-card/90 text-foreground shadow-md backdrop-blur transition-colors hover:bg-muted"
+                className="pointer-events-auto flex size-9 cursor-pointer items-center justify-center rounded-full border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
               >
                 <IconChevronDown className="size-5" />
               </button>
@@ -714,7 +714,7 @@ export function OrderScreen({
 
       {/* Pop-out Modal Checkout (Mobile / Tablet) */}
       {cartModalOpen ? (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/70 animate-in fade-in duration-200">
           <div className="h-full w-full animate-in slide-in-from-right duration-250">
             {renderCartPanel(true)}
           </div>

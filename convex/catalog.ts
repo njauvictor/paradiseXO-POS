@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { requireAdmin } from "./authz";
 import { resolveActor, requireRole } from "./lib";
 import type { Role } from "./lib";
@@ -395,6 +396,39 @@ export const posProducts = query({
     const stockByProduct = new Map(
       stockLevels.map((l) => [l.productId, l.systemQty]),
     );
+    // Units promised to open/sent orders aren't sellable — stock only
+    // debits at dispatch, so open orders still reserve their units. Same
+    // math addOrderItem enforces server-side; keeps the "N left" badge
+    // and out-of-stock block honest.
+    const productById = new Map(products.map((p) => [p._id, p]));
+    const reservedByProduct = new Map<Id<"products">, number>();
+    const reservingOrders = await Promise.all(
+      (["open", "sent"] as const).map((status) =>
+        ctx.db
+          .query("orders")
+          .withIndex("by_status", (q) => q.eq("status", status))
+          .collect(),
+      ),
+    );
+    for (const order of reservingOrders.flat()) {
+      const items = await ctx.db
+        .query("orderItems")
+        .withIndex("by_order", (q) => q.eq("orderId", order._id))
+        .collect();
+      for (const it of items) {
+        if (it.status === "cancelled") continue;
+        const spu =
+          it.shotsPerUnit ?? productById.get(it.productId)?.shotsPerUnit;
+        const units =
+          it.soldAsShots === true && spu !== undefined && spu > 0
+            ? it.quantity / spu
+            : it.quantity;
+        reservedByProduct.set(
+          it.productId,
+          (reservedByProduct.get(it.productId) ?? 0) + units,
+        );
+      }
+    }
     // Resolve all image URLs concurrently — a sequential getUrl per product
     // was the remaining N+1 slowing the catalog on every POS screen.
     const imageUrls = await Promise.all(
@@ -412,7 +446,11 @@ export const posProducts = query({
         continue;
       }
       const stockQty = p.trackStock
-        ? (stockByProduct.get(p._id) ?? 0)
+        ? Math.max(
+            0,
+            (stockByProduct.get(p._id) ?? 0) -
+              (reservedByProduct.get(p._id) ?? 0),
+          )
         : undefined;
       result.push({
         _id: p._id,

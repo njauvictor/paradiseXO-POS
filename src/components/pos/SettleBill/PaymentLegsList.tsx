@@ -41,27 +41,27 @@ export function PaymentLegsList({
   if (legCount === 0) return null
 
   return (
-    <div className="rounded-2xl border-2 border-zinc-200 bg-white shadow-sm overflow-hidden">
-      <div className="px-4 py-2.5 border-b border-zinc-200 bg-zinc-50 flex items-center justify-between">
-        <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
-          Payment Legs ({legCount})
+    <div className="overflow-hidden">
+      <div className="flex items-center justify-between border-b border-zinc-200 pb-2">
+        <span className="text-[11px] font-black uppercase tracking-widest text-zinc-500">
+          Payments ({legCount})
         </span>
-        <span className="text-xs font-black text-zinc-800 tabular-nums">
+        <span className="text-sm font-black text-zinc-800 tabular-nums">
           {formatCents(legsTotal)}
           {leftover > 0 ? (
             <span className="text-zinc-500 font-bold">
               {" "}
-              · {formatCents(leftover)} remaining
+              · {formatCents(leftover)} left
             </span>
           ) : (
             <span className="text-emerald-600 font-black">
               {" "}
-              · 100% covered
+              · covered
             </span>
           )}
         </span>
       </div>
-      <ScrollList viewportClassName="max-h-52 divide-y divide-zinc-100">
+      <ScrollList viewportClassName="max-h-72 divide-y divide-zinc-100">
         {manualLegs.map((leg) => {
           const Icon =
             leg.method === "cash"

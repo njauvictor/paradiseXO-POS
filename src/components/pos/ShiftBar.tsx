@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ShiftRegister } from "#/components/pos/ShiftRegister"
 
 function errorText(cause: unknown): string {
   if (cause instanceof ConvexError) return String(cause.data)
@@ -40,7 +41,10 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
   const closeShift = useMutation(api.shifts.closeShift)
 
   const submit = async () => {
-    const cents = parseCents(amount)
+    // Opening float is optional — empty means 0. Counted cash at close
+    // must always be entered.
+    const cents =
+      open === "open" && amount.trim() === "" ? 0 : parseCents(amount)
     if (cents === null) {
       toast.error("Enter a valid amount")
       return
@@ -92,7 +96,7 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {open === "open" ? "Start shift" : "End shift"}
@@ -102,9 +106,12 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
                 ? scheduled
                   ? `You're rostered for ${shift.shiftDate ?? "today"} — enter the opening cash float to start.`
                   : "Enter the opening cash float in the drawer."
-                : "Count the physical cash and enter it — the system shows expected cash and variance."}
+                : "Review the shift register, count the physical cash and enter it — the system shows expected cash and variance."}
             </DialogDescription>
           </DialogHeader>
+          {open === "close" ? (
+            <ShiftRegister sessionToken={sessionToken} />
+          ) : null}
           <form
             className="flex flex-col gap-4"
             onSubmit={(e) => {
@@ -121,8 +128,8 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
                 inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-                required
+                placeholder={open === "open" ? "0.00 (optional)" : "0.00"}
+                required={open === "close"}
                 disabled={pending}
                 autoFocus
               />

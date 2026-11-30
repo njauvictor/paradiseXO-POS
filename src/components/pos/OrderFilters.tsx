@@ -70,8 +70,8 @@ export function orderMatchesFilters(o: FilterableOrder, f: OrderFilters): boolea
 }
 
 const selectClass =
-  "h-9 rounded-xl bg-zinc-900 border-zinc-800 text-xs font-bold text-zinc-200"
-const contentClass = "bg-zinc-900 border-zinc-800 text-zinc-100"
+  "h-9 rounded-xl bg-white border-zinc-300 text-xs font-bold text-zinc-800"
+const contentClass = "bg-white border-zinc-300 text-zinc-900"
 
 // Filter bar shared by the counter and waiter Orders screens. `showStaff`
 // renders the opener filter (counter sees everyone's orders; waiters are

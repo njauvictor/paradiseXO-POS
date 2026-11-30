@@ -164,7 +164,7 @@ export function PosStation({ station }: { station: Station }) {
       "relative flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer",
       active
         ? "bg-primary text-primary-foreground"
-        : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100",
+        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900",
     )
 
   const stationNav = (
@@ -262,19 +262,16 @@ export function PosStation({ station }: { station: Station }) {
           {isWaiter ? (
             tab === "floor" ? (
               <FloorOverviewScreen
-                tables={tables ?? []}
+                bills={bills ?? []}
+                sessionToken={sessionToken}
                 onOpenOrder={openOrder}
-                onNewOrder={(tableId) =>
-                  setOrderTarget({
-                    tableId: tableId as Id<"tables"> | undefined,
-                  })
-                }
+                onNewOrderToBill={(billId) => setOrderTarget({ billId })}
               />
             ) : tab === "orders" ? (
               <OrderListScreen
-                orders={orders ?? []}
-                onOpenOrder={openOrder}
-                onNewOrder={() => openTab("new")}
+                bills={bills ?? []}
+                sessionToken={sessionToken}
+                onNewOrderToBill={(billId) => setOrderTarget({ billId })}
               />
             ) : (
               <BillsScreen

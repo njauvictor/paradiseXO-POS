@@ -8,6 +8,7 @@ import {
   
 } from "./lib";
 import type {Role} from "./lib";
+import type { Id } from "./_generated/dataModel";
 import { logAudit } from "./audit";
 
 const STOCK_ROLES: Role[] = [
@@ -394,6 +395,319 @@ export const stockMovements = query({
       });
     }
     return result;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Daily stock register — reconciles one day's stock movement against physical
+// counts, sales revenue and money received.
+//
+//   opening  = systemQty − every movement since day start
+//   expected = opening + that day's movements (sales, purchases, waste,
+//              returns, adjustments, count corrections)
+//   system   = current stockLevels.systemQty
+//   physical = latest counted quantity (stockLevels.physicalQty / counts)
+//
+// Variance = physical − system (stock take gap) and physical − expected
+// (unrecorded sales/waste for that day).
+// ---------------------------------------------------------------------------
+export const dailyRegister = query({
+  args: {
+    sessionToken: v.optional(v.string()),
+    // Day bounds in epoch ms — the client sends local-midnight → next
+    // midnight so "today" matches the operator's timezone.
+    startMs: v.optional(v.number()),
+    endMs: v.optional(v.number()),
+  },
+  returns: v.object({
+    startMs: v.number(),
+    endMs: v.number(),
+    rows: v.array(
+      v.object({
+        productId: v.id("products"),
+        productName: v.string(),
+        categoryName: v.string(),
+        costCents: v.optional(v.number()),
+        openingQty: v.number(),
+        purchasedQty: v.number(),
+        soldQty: v.number(),
+        wasteQty: v.number(),
+        returnedQty: v.number(),
+        adjustedQty: v.number(),
+        countCorrectionQty: v.number(),
+        expectedQty: v.number(),
+        systemQty: v.number(),
+        physicalQty: v.optional(v.number()),
+        physicalAt: v.optional(v.number()),
+        varianceSystem: v.optional(v.number()), // physical − system
+        varianceExpected: v.optional(v.number()), // physical − expected
+        stockValueCents: v.optional(v.number()),
+      }),
+    ),
+    totals: v.object({
+      openingQty: v.number(),
+      purchasedQty: v.number(),
+      soldQty: v.number(),
+      wasteQty: v.number(),
+      returnedQty: v.number(),
+      adjustedQty: v.number(),
+      expectedQty: v.number(),
+      systemQty: v.number(),
+      physicalQty: v.number(),
+      physicalCounted: v.number(),
+      varianceUnits: v.number(),
+      stockValueCents: v.number(),
+    }),
+    sales: v.object({
+      count: v.number(),
+      revenueCents: v.number(),
+    }),
+    payments: v.object({
+      completedCount: v.number(),
+      completedCents: v.number(),
+      pendingCount: v.number(),
+      pendingCents: v.number(),
+      cashCents: v.number(),
+      cardCents: v.number(),
+      mobileCents: v.number(),
+      otherCents: v.number(),
+      tipsCents: v.number(),
+    }),
+    counts: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, STOCK_ROLES);
+
+    const now = Date.now();
+    const startMs = args.startMs ?? now - 24 * 60 * 60 * 1000;
+    const endMs = Math.min(args.endMs ?? now + 1, now + 366 * 24 * 60 * 60 * 1000);
+
+    // ---- Stock levels + product names ------------------------------------
+    const levels = await ctx.db.query("stockLevels").take(2000);
+    const categories = await ctx.db.query("categories").take(500);
+    const catName = new Map(categories.map((c) => [c._id, c.name]));
+
+    // ---- All movements: split into "since day start" (opening math) and
+    // "inside the day" (activity). One scan serves both. -------------------
+    const movements = await ctx.db.query("stockMovements").collect();
+    const byProduct = new Map<
+      Id<"products">,
+      { sinceQty: number; day: Record<string, number> }
+    >();
+    for (const m of movements) {
+      if (m._creationTime < startMs) continue;
+      let agg = byProduct.get(m.productId);
+      if (agg === undefined) {
+        agg = { sinceQty: 0, day: {} };
+        byProduct.set(m.productId, agg);
+      }
+      agg.sinceQty += m.quantity;
+      if (m._creationTime < endMs) {
+        agg.day[m.type] = (agg.day[m.type] ?? 0) + m.quantity;
+      }
+    }
+
+    // ---- Physical counts inside the day (latest wins) --------------------
+    const counts = await ctx.db.query("stockCounts").collect();
+    const dayCount = new Map<Id<"products">, { qty: number; at: number }>();
+    for (const c of counts) {
+      if (c._creationTime < startMs || c._creationTime >= endMs) continue;
+      const prev = dayCount.get(c.productId);
+      if (prev === undefined || c._creationTime > prev.at) {
+        dayCount.set(c.productId, { qty: c.countedQty, at: c._creationTime });
+      }
+    }
+
+    // ---- Per-product register rows ---------------------------------------
+    const rows = [];
+    const totals = {
+      openingQty: 0,
+      purchasedQty: 0,
+      soldQty: 0,
+      wasteQty: 0,
+      returnedQty: 0,
+      adjustedQty: 0,
+      expectedQty: 0,
+      systemQty: 0,
+      physicalQty: 0,
+      physicalCounted: 0,
+      varianceUnits: 0,
+      stockValueCents: 0,
+    };
+    const levelProductIds = new Set<Id<"products">>();
+
+    for (const l of levels) {
+      const product = await ctx.db.get("products", l.productId);
+      if (product === null || !product.trackStock || !product.isActive) continue;
+      const agg = byProduct.get(l.productId);
+      // Only products with stock activity appear — same rule as listStock.
+      if (agg === undefined && l.systemQty === 0 && l.physicalQty === undefined) {
+        continue;
+      }
+      levelProductIds.add(l.productId);
+
+      const day = agg?.day ?? {};
+      const purchasedQty = day.purchase ?? 0;
+      const soldQty = -(day.sale ?? 0); // sale movements are negative
+      const wasteQty = -(day.waste ?? 0);
+      const returnedQty = day.return ?? 0;
+      const supplierReturnQty = day.supplier_return ?? 0;
+      const adjustedQty =
+        (day.adjustment ?? 0) +
+        (day.count_correction ?? 0) +
+        supplierReturnQty;
+      const openingQty = l.systemQty - (agg?.sinceQty ?? 0);
+      const expectedQty =
+        openingQty +
+        purchasedQty -
+        soldQty -
+        wasteQty +
+        returnedQty +
+        adjustedQty;
+
+      // Physical: prefer a count taken inside the day, else latest stored.
+      const dayC = dayCount.get(l.productId);
+      const physicalQty = dayC?.qty ?? l.physicalQty;
+      const physicalAt = dayC?.at ?? l.lastCountedAt;
+      const counted = physicalQty !== undefined;
+      const varianceSystem =
+        physicalQty !== undefined ? physicalQty - l.systemQty : undefined;
+      const varianceExpected =
+        physicalQty !== undefined ? physicalQty - expectedQty : undefined;
+      const stockValueCents =
+        product.costCents !== undefined
+          ? Math.round(l.systemQty * product.costCents)
+          : undefined;
+
+      rows.push({
+        productId: l.productId,
+        productName: product.name,
+        categoryName: catName.get(product.categoryId) ?? "—",
+        costCents: product.costCents,
+        openingQty,
+        purchasedQty,
+        soldQty,
+        wasteQty,
+        returnedQty,
+        adjustedQty,
+        countCorrectionQty: day.count_correction ?? 0,
+        expectedQty,
+        systemQty: l.systemQty,
+        physicalQty,
+        physicalAt,
+        varianceSystem,
+        varianceExpected,
+        stockValueCents,
+      });
+
+      totals.openingQty += openingQty;
+      totals.purchasedQty += purchasedQty;
+      totals.soldQty += soldQty;
+      totals.wasteQty += wasteQty;
+      totals.returnedQty += returnedQty;
+      totals.adjustedQty += adjustedQty;
+      totals.expectedQty += expectedQty;
+      totals.systemQty += l.systemQty;
+      if (counted) {
+        totals.physicalQty += physicalQty;
+        totals.physicalCounted++;
+        if (varianceSystem !== undefined) totals.varianceUnits += varianceSystem;
+      }
+      if (stockValueCents !== undefined) totals.stockValueCents += stockValueCents;
+    }
+
+    // Products with day movements but no stockLevels row (shouldn't happen —
+    // movements always create a level — but guard anyway).
+    for (const [productId, agg] of byProduct) {
+      if (levelProductIds.has(productId)) continue;
+      const product = await ctx.db.get("products", productId);
+      if (product === null || !product.trackStock || !product.isActive) continue;
+      const day = agg.day;
+      const soldQty = -(day.sale ?? 0);
+      const wasteQty = -(day.waste ?? 0);
+      const purchasedQty = day.purchase ?? 0;
+      const returnedQty = day.return ?? 0;
+      const adjustedQty =
+        (day.adjustment ?? 0) + (day.count_correction ?? 0) + (day.supplier_return ?? 0);
+      const expectedQty =
+        purchasedQty - soldQty - wasteQty + returnedQty + adjustedQty;
+      rows.push({
+        productId,
+        productName: product.name,
+        categoryName: catName.get(product.categoryId) ?? "—",
+        costCents: product.costCents,
+        openingQty: 0,
+        purchasedQty,
+        soldQty,
+        wasteQty,
+        returnedQty,
+        adjustedQty,
+        countCorrectionQty: day.count_correction ?? 0,
+        expectedQty,
+        systemQty: 0,
+        physicalQty: undefined,
+        physicalAt: undefined,
+        varianceSystem: undefined,
+        varianceExpected: undefined,
+        stockValueCents: undefined,
+      });
+      totals.soldQty += soldQty;
+      totals.wasteQty += wasteQty;
+      totals.purchasedQty += purchasedQty;
+      totals.returnedQty += returnedQty;
+      totals.adjustedQty += adjustedQty;
+      totals.expectedQty += expectedQty;
+    }
+
+    // ---- Sales + payments inside the day ---------------------------------
+    const sales = await ctx.db.query("sales").collect();
+    let saleCount = 0;
+    let revenueCents = 0;
+    for (const s of sales) {
+      if (s._creationTime < startMs || s._creationTime >= endMs) continue;
+      if (s.status !== "completed") continue;
+      saleCount++;
+      revenueCents += s.totalCents;
+    }
+
+    const payments = await ctx.db.query("payments").collect();
+    const pay = {
+      completedCount: 0,
+      completedCents: 0,
+      pendingCount: 0,
+      pendingCents: 0,
+      cashCents: 0,
+      cardCents: 0,
+      mobileCents: 0,
+      otherCents: 0,
+      tipsCents: 0,
+    };
+    for (const p of payments) {
+      if (p._creationTime < startMs || p._creationTime >= endMs) continue;
+      if (p.status === "completed") {
+        pay.completedCount++;
+        pay.completedCents += p.amountCents;
+        pay.tipsCents += p.tipCents ?? 0;
+        if (p.method === "cash") pay.cashCents += p.amountCents;
+        else if (p.method === "card") pay.cardCents += p.amountCents;
+        else if (p.method === "mobile") pay.mobileCents += p.amountCents;
+        else pay.otherCents += p.amountCents;
+      } else if (p.status === "pending") {
+        pay.pendingCount++;
+        pay.pendingCents += p.amountCents;
+      }
+    }
+
+    return {
+      startMs,
+      endMs,
+      rows: rows.sort((a, b) => b.soldQty - a.soldQty || b.systemQty - a.systemQty),
+      totals,
+      sales: { count: saleCount, revenueCents },
+      payments: pay,
+      counts: dayCount.size,
+    };
   },
 });
 

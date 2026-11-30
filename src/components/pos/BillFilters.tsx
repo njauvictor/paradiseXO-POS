@@ -16,6 +16,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { cn } from "#/lib/utils"
+import { IconAdjustmentsHorizontal, IconChevronDown } from "@tabler/icons-react"
 
 export type BillStatusFilter = "all" | "open" | "closed"
 export type BillScopeFilter = "all" | "mine" | "waiter" | "counter"
@@ -40,8 +42,11 @@ export const DEFAULT_BILL_FILTERS: BillFilters = {
   payState: "all",
 }
 
-export function useBillFilters() {
-  const [filters, setFilters] = React.useState<BillFilters>(DEFAULT_BILL_FILTERS)
+export function useBillFilters(initial?: Partial<BillFilters>) {
+  const [filters, setFilters] = React.useState<BillFilters>({
+    ...DEFAULT_BILL_FILTERS,
+    ...initial,
+  })
   const update = React.useCallback(
     (patch: Partial<BillFilters>) =>
       setFilters((f) => ({ ...f, ...patch })),
@@ -121,21 +126,30 @@ export function billMatchesFilters(
 }
 
 const selectClass =
-  "h-9 rounded-xl bg-zinc-900 border-zinc-800 text-xs font-bold text-zinc-200"
-const contentClass = "bg-zinc-900 border-zinc-800 text-zinc-100"
+  "h-8 rounded-lg bg-white border-zinc-300 text-[11px] font-bold text-zinc-800"
+const contentClass = "bg-white border-zinc-300 text-zinc-900"
 
 // Filter bar shared by the waiter and counter Bills screens. `showScope`
 // renders the opener filter (counter sees everyone's bills; waiters are
-// already restricted to their own server-side).
+// already restricted to their own server-side). `collapsible` keeps only
+// status + date range on the main row and tucks scope/date-field/payments/
+// from-to pickers behind a "Filters" toggle.
 export function BillFilterBar({
   filters,
   onChange,
   showScope = false,
+  onClear,
+  collapsible = false,
 }: {
   filters: BillFilters
   onChange: (patch: Partial<BillFilters>) => void
   showScope?: boolean
+  // Optional override for the Clear button (e.g. also reset search).
+  onClear?: () => void
+  collapsible?: boolean
 }) {
+  const [advancedOpen, setAdvancedOpen] = React.useState(false)
+
   const isDefault =
     filters.status === "all" &&
     filters.scope === "all" &&
@@ -147,97 +161,167 @@ export function BillFilterBar({
     filters.toHour === "all" &&
     filters.payState === "all"
 
+  const advancedCount =
+    (showScope && filters.scope !== "all" ? 1 : 0) +
+    (filters.dateField !== "opened" ? 1 : 0) +
+    (filters.payState !== "all" ? 1 : 0) +
+    (hasDateHourFilter(filters) ? 1 : 0)
+
+  const scopeSelect = showScope ? (
+    <Select
+      value={filters.scope}
+      onValueChange={(v) => onChange({ scope: v as BillScopeFilter })}
+    >
+      <SelectTrigger className={`${selectClass} w-32`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className={contentClass}>
+        <SelectItem value="all">All Club Bills</SelectItem>
+        <SelectItem value="mine">My Bills</SelectItem>
+        <SelectItem value="waiter">Waiter Bills</SelectItem>
+        <SelectItem value="counter">Counter Bills</SelectItem>
+      </SelectContent>
+    </Select>
+  ) : null
+
+  const statusSelect = (
+    <Select
+      value={filters.status}
+      onValueChange={(v) => onChange({ status: v as BillStatusFilter })}
+    >
+      <SelectTrigger className={`${selectClass} w-28`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className={contentClass}>
+        <SelectItem value="all">All Status</SelectItem>
+        <SelectItem value="open">Unresolved</SelectItem>
+        <SelectItem value="closed">Resolved</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+
+  const dateFieldSelect = (
+    <Select
+      value={filters.dateField}
+      onValueChange={(v) => onChange({ dateField: v as BillDateField })}
+    >
+      <SelectTrigger className={`${selectClass} w-28`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className={contentClass}>
+        <SelectItem value="opened">Opened date</SelectItem>
+        <SelectItem value="closed">Closed date</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+
+  const dateRangeSelect = (
+    <Select
+      value={filters.dateRange}
+      onValueChange={(v) => onChange({ dateRange: v as BillDateRange })}
+    >
+      <SelectTrigger className={`${selectClass} w-32`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className={contentClass}>
+        <SelectItem value="all">All time</SelectItem>
+        <SelectItem value="today">Today</SelectItem>
+        <SelectItem value="7d">Last 7 days</SelectItem>
+        <SelectItem value="30d">Last 30 days</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+
+  const dateHour = (
+    <DateHourControls value={filters} onChange={onChange} compact />
+  )
+
+  const payStateSelect = (
+    <Select
+      value={filters.payState}
+      onValueChange={(v) => onChange({ payState: v as BillPayState })}
+    >
+      <SelectTrigger className={`${selectClass} w-36`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className={contentClass}>
+        <SelectItem value="all">All payments</SelectItem>
+        <SelectItem value="pending">Awaiting approval</SelectItem>
+        <SelectItem value="unpaid">Unpaid</SelectItem>
+        <SelectItem value="partial">Partially paid</SelectItem>
+        <SelectItem value="paid">Fully paid</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+
+  const clearButton = (
+    <Button
+      type="button"
+      size="sm"
+      className="h-8 px-3.5 text-[11px] font-black"
+      disabled={isDefault}
+      onClick={() => (onClear ? onClear() : onChange(DEFAULT_BILL_FILTERS))}
+    >
+      Clear
+    </Button>
+  )
+
+  if (!collapsible) {
+    return (
+      <div className="flex items-center gap-2">
+        {scopeSelect}
+        {statusSelect}
+        {dateFieldSelect}
+        {dateRangeSelect}
+        {dateHour}
+        {payStateSelect}
+        {clearButton}
+      </div>
+    )
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {showScope ? (
-        <Select
-          value={filters.scope}
-          onValueChange={(v) => onChange({ scope: v as BillScopeFilter })}
+    <div className="flex flex-col gap-2">
+      {/* Primary row — status, date range, filters toggle, clear */}
+      <div className="flex items-center gap-1.5">
+        {statusSelect}
+        {dateRangeSelect}
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((o) => !o)}
+          className={cn(
+            "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[11px] font-black transition-colors",
+            advancedOpen || advancedCount > 0
+              ? "border-orange-500/50 bg-orange-500/10 text-orange-700"
+              : "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-50",
+          )}
         >
-          <SelectTrigger className={`${selectClass} w-36`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className={contentClass}>
-            <SelectItem value="all">All Club Bills</SelectItem>
-            <SelectItem value="mine">My Bills</SelectItem>
-            <SelectItem value="waiter">Waiter Bills</SelectItem>
-            <SelectItem value="counter">Counter Bills</SelectItem>
-          </SelectContent>
-        </Select>
+          <IconAdjustmentsHorizontal className="size-3.5" />
+          Filters
+          {advancedCount > 0 ? (
+            <span className="flex size-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white!">
+              {advancedCount}
+            </span>
+          ) : null}
+          <IconChevronDown
+            className={cn(
+              "size-3.5 transition-transform",
+              advancedOpen && "rotate-180",
+            )}
+          />
+        </button>
+        {clearButton}
+      </div>
+
+      {/* Advanced filters */}
+      {advancedOpen ? (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {scopeSelect}
+          {dateFieldSelect}
+          {dateHour}
+          {payStateSelect}
+        </div>
       ) : null}
-
-      <Select
-        value={filters.status}
-        onValueChange={(v) => onChange({ status: v as BillStatusFilter })}
-      >
-        <SelectTrigger className={`${selectClass} w-32`}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className={contentClass}>
-          <SelectItem value="all">All Status</SelectItem>
-          <SelectItem value="open">Unresolved</SelectItem>
-          <SelectItem value="closed">Resolved</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <Select
-        value={filters.dateField}
-        onValueChange={(v) => onChange({ dateField: v as BillDateField })}
-      >
-        <SelectTrigger className={`${selectClass} w-32`}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className={contentClass}>
-          <SelectItem value="opened">Opened date</SelectItem>
-          <SelectItem value="closed">Closed date</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <Select
-        value={filters.dateRange}
-        onValueChange={(v) => onChange({ dateRange: v as BillDateRange })}
-      >
-        <SelectTrigger className={`${selectClass} w-32`}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className={contentClass}>
-          <SelectItem value="all">All time</SelectItem>
-          <SelectItem value="today">Today</SelectItem>
-          <SelectItem value="7d">Last 7 days</SelectItem>
-          <SelectItem value="30d">Last 30 days</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <DateHourControls
-        value={filters}
-        onChange={onChange}
-      />
-
-      <Select
-        value={filters.payState}
-        onValueChange={(v) => onChange({ payState: v as BillPayState })}
-      >
-        <SelectTrigger className={`${selectClass} w-40`}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className={contentClass}>
-          <SelectItem value="all">All payments</SelectItem>
-          <SelectItem value="pending">Awaiting approval</SelectItem>
-          <SelectItem value="unpaid">Unpaid</SelectItem>
-          <SelectItem value="partial">Partially paid</SelectItem>
-          <SelectItem value="paid">Fully paid</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <Button
-        type="button"
-        size="sm"
-        className="h-9 px-4 text-xs font-black"
-        disabled={isDefault}
-        onClick={() => onChange(DEFAULT_BILL_FILTERS)}
-      >
-        Clear filters
-      </Button>
     </div>
   )
 }

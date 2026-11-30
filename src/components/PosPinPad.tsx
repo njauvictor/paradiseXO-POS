@@ -144,7 +144,7 @@ export function PosPinPad({
   };
 
   return (
-    <Card className="relative mx-auto w-full max-w-sm border-zinc-800 bg-zinc-900/95 backdrop-blur-xl shadow-2xl text-zinc-100">
+    <Card className="relative mx-auto w-full max-w-sm border-zinc-300 bg-white shadow-2xl text-zinc-900">
       <CardHeader className="items-center text-center">
         <CardTitle>Enter your PIN</CardTitle>
         <Button
@@ -153,7 +153,7 @@ export function PosPinPad({
           size="icon"
           aria-label="Refresh"
           title="Refresh terminal"
-          className="absolute right-3 top-3 size-8 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+          className="absolute right-3 top-3 size-8 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
           onClick={() => window.location.reload()}
         >
           <RefreshCwIcon className="size-4" /> 
@@ -178,10 +178,10 @@ export function PosPinPad({
             rounded-xl transition-all duration-200
             ${
               filled
-                ? "bg-zinc-700/80"
+                ? "bg-zinc-200/80"
                 : active
-                  ? "bg-zinc-800 ring-1 ring-inset ring-zinc-500"
-                  : "bg-zinc-800/50 ring-1 ring-inset ring-zinc-800"
+                  ? "bg-zinc-100 ring-1 ring-inset ring-zinc-400"
+                  : "bg-zinc-100/50 ring-1 ring-inset ring-zinc-300"
             }
           `}
         >

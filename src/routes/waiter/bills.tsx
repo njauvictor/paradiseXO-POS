@@ -6,16 +6,26 @@ import { IconReceipt, IconSearch } from "@tabler/icons-react"
 import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import type { PosBill, PosPendingBill } from "#/components/pos/posShared"
-import { useSessionToken } from "#/components/pos/posShared"
+import {
+  clearPosOrderDraft,
+  useSessionToken,
+} from "#/components/pos/posShared"
 import { getPosOperator } from "#/lib/posOperator"
 import { PosBillCard } from "#/components/pos/PosBillCard"
 import { BillSettleDialog } from "#/components/pos/SettleBill/BillSettleDialog"
 import {
-  BillFilterBar,
   billMatchesFilters,
   useBillFilters,
 } from "#/components/pos/BillFilters"
+import { DateHourControls } from "#/components/pos/DateHourFilter"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 export const Route = createFileRoute("/waiter/bills")({
   component: RouteComponent,
@@ -45,7 +55,8 @@ function RouteComponent() {
   }, [pending])
 
   const [search, setSearch] = React.useState("")
-  const { filters, update } = useBillFilters()
+  // Waiters land on unresolved (open) bills by default.
+  const { filters, update } = useBillFilters({ status: "open" })
   const [expandedBillId, setExpandedBillId] = React.useState<Id<"bills"> | null>(null)
   const [payingBill, setPayingBill] = React.useState<{
     bill: PosBill
@@ -79,29 +90,39 @@ function RouteComponent() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* Search + Filters Header */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <IconSearch className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search my bills by #, table, customer…"
-              className="pl-10 h-10 rounded-xl bg-zinc-900 border-zinc-800 text-zinc-100 placeholder:text-zinc-500 font-medium text-xs"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-3 py-1 text-xs font-black text-amber-400">
-              <span className="size-1.5 animate-pulse rounded-full bg-amber-400" />
-              {filteredBills.length} of {(bills ?? []).length} Bill
-              {(bills ?? []).length === 1 ? "" : "s"}
-            </span>
-          </div>
+      {/* Search + Filters — single line */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-72">
+          <IconSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search bills by #, table, customer…"
+            className="pl-9 h-9 rounded-lg bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-300 font-semibold text-xs"
+          />
         </div>
 
-        <BillFilterBar filters={filters} onChange={update} />
+        <Select
+          value={filters.status}
+          onValueChange={(v) =>
+            update({ status: v as "all" | "open" | "closed" })
+          }
+        >
+          <SelectTrigger className="h-9 w-32 rounded-lg bg-white border-zinc-300 text-[11px] font-bold text-zinc-800">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="bg-white border-zinc-300 text-zinc-900">
+            <SelectItem value="open">Unresolved</SelectItem>
+            <SelectItem value="closed">Resolved</SelectItem>
+            <SelectItem value="all">All</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <DateHourControls
+          value={filters}
+          onChange={update}
+          compact
+        />
       </div>
 
       {/* Bills Cards Grid */}
@@ -111,9 +132,9 @@ function RouteComponent() {
             Loading bills…
           </div>
         ) : filteredBills.length === 0 ? (
-          <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 p-8 text-center">
+          <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 p-8 text-center">
             <IconReceipt className="size-12 text-zinc-600 mb-2" />
-            <p className="text-sm font-bold text-zinc-300">
+            <p className="text-sm font-bold text-zinc-700">
               {search || filters.status !== "all" || filters.dateRange !== "all" || filters.customDateFrom !== "" || filters.customDateTo !== "" || filters.fromHour !== "all" || filters.toHour !== "all" || filters.payState !== "all"
                 ? "No bills match your filters"
                 : "No bills found"}
@@ -123,7 +144,7 @@ function RouteComponent() {
             </p>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {filteredBills.map((bill) => (
               <PosBillCard
                 key={bill._id}
@@ -140,9 +161,10 @@ function RouteComponent() {
                   navigate({ to: "/waiter/orders" })
                 }}
                 onNewOrderToBill={(billId) => {
+                  clearPosOrderDraft("waiter")
                   navigate({
                     to: "/waiter/order",
-                    search: { billId } as never,
+                    search: { billId, nonce: Date.now() } as never,
                   })
                 }}
                 onRequestPayment={() => {

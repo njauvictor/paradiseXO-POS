@@ -12,6 +12,7 @@ import type { PosShift } from "#/components/pos/posShared"
 import { useSessionToken } from "#/components/pos/posShared"
 import { PosScreen } from "#/components/PosScreen"
 import { ShiftBar } from "#/components/pos/ShiftBar"
+import { ShiftRegister } from "#/components/pos/ShiftRegister"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "#/lib/utils"
 
@@ -136,6 +137,11 @@ export function MyShiftScreen({ station }: { station: "waiter" | "counter" }) {
           </div>
         )}
 
+        {/* Live shift register — everything recorded on this shift */}
+        {shift?.status === "open" ? (
+          <ShiftRegister sessionToken={sessionToken} shiftId={shift._id} />
+        ) : null}
+
         {/* Attendance history */}
         <div className="rounded-2xl border bg-card shadow-sm">
           <div className="flex items-center gap-2 border-b px-4 py-3">
@@ -189,7 +195,7 @@ export function MyShiftScreen({ station }: { station: "waiter" | "counter" }) {
                             ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
                             : s.status === "scheduled"
                               ? "border-sky-500/40 bg-sky-500/10 text-sky-700"
-                              : "border-zinc-500/40 bg-zinc-500/10 text-zinc-600",
+                              : "border-zinc-400/40 bg-zinc-400/10 text-zinc-600",
                         )}
                       >
                         {s.status}

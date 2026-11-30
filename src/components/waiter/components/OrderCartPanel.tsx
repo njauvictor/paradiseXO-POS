@@ -269,7 +269,7 @@ export function OrderCartPanel({
             <span className="font-bold tabular-nums">{formatCents(total)}</span>
           </div>
           {order?.discountCents ? (
-            <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-bold">
+            <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-700 font-bold">
               <span>Discount</span>
               <span className="tabular-nums">-{formatCents(order.discountCents)}</span>
             </div>
@@ -304,7 +304,7 @@ export function OrderCartPanel({
             </Button>
           </div>
         ) : order?.status === "sent" ? (
-          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-center text-xs font-bold text-sky-700 dark:text-sky-300">
+          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-center text-xs font-bold text-sky-700 dark:text-sky-700">
             ⏳ Order sent to counter. Waiting for dispatch.
           </div>
         ) : order?.status === "dispatched" ? (

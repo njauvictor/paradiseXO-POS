@@ -42,7 +42,7 @@ const STATUS_STYLE: Record<string, string> = {
   sent: "border-sky-500/40 bg-sky-500/10 text-sky-700",
   dispatched: "border-violet-500/40 bg-violet-500/10 text-violet-700",
   closed: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700",
-  cancelled: "border-zinc-500/40 bg-zinc-500/10 text-zinc-500",
+  cancelled: "border-zinc-400/40 bg-zinc-400/10 text-zinc-500",
 }
 
 const METHOD_LABEL: Record<string, string> = {

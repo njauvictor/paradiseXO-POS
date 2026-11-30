@@ -4,10 +4,12 @@ import { useConvex, useMutation, useQuery } from "convex/react"
 import { ConvexError } from "convex/values"
 import { toast } from "sonner"
 import {
+  IconArmchair,
   IconArrowLeft,
   IconArrowRight,
   IconCheck,
   IconGlassFull,
+  IconLock,
   IconMinus,
   IconPlus,
   IconReceipt,
@@ -28,6 +30,7 @@ import type {
 } from "#/components/pos/posShared"
 import { formatCents } from "#/lib/format"
 import { printOrderSlipById } from "#/lib/slipPrint"
+import { ShiftBar } from "#/components/pos/ShiftBar"
 import { getPosOperator } from "#/lib/posOperator"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -122,6 +125,12 @@ export function PosOrderPage({
     sessionToken !== undefined ? { sessionToken } : "skip",
   ) as PosBill[] | undefined
 
+  // Shift gate — POS operators must have an open shift to create orders.
+  const myShift = useQuery(
+    api.shifts.myShift,
+    sessionToken !== undefined ? { sessionToken } : "skip",
+  ) as { status: string } | null | undefined
+
   // Filter & sort open bills:
   // - Waiter can only add to own existing bills
   // - Counter can add to any waiter's (or own) existing bill
@@ -158,6 +167,101 @@ export function PosOrderPage({
   const [orderNotes, setOrderNotes] = React.useState("")
   const [pendingSubmit, setPendingSubmit] = React.useState(false)
   const [mobileCartOpen, setMobileCartOpen] = React.useState(false)
+
+  // Persist in-progress order (cart + bill details) per operator so it
+  // survives PIN lock / logout on shared terminals without leaking the
+  // cart to the next staff member.
+  const draftKey = `pos-order-draft:${station}:${operator?.staffAccountId ?? "anon"}`
+  const draftRestoredFor = React.useRef<string | null>(null)
+
+  React.useEffect(() => {
+    if (draftRestoredFor.current === draftKey) return
+    draftRestoredFor.current = draftKey
+    try {
+      const raw = window.localStorage.getItem(draftKey)
+      if (!raw) return
+      const d = JSON.parse(raw) as {
+        cart?: CartLine[]
+        orderType?: "dine_in" | "takeaway" | "delivery"
+        customerName?: string
+        orderNotes?: string
+        billMode?: "new" | "existing"
+        selectedTableId?: Id<"tables">
+        selectedBillId?: Id<"bills">
+      }
+      if (Array.isArray(d.cart) && d.cart.length > 0) setCart(d.cart)
+      if (d.orderType) setOrderType(d.orderType)
+      if (d.customerName) setCustomerName(d.customerName)
+      if (d.orderNotes) setOrderNotes(d.orderNotes)
+      if (d.billMode) setBillMode(d.billMode)
+      if (d.selectedTableId) setSelectedTableId(d.selectedTableId)
+      if (d.selectedBillId) setSelectedBillId(d.selectedBillId)
+    } catch {
+      // Corrupt draft — ignore.
+    }
+  }, [draftKey])
+
+  React.useEffect(() => {
+    if (draftRestoredFor.current !== draftKey) return
+    if (!operator?.staffAccountId) return
+    try {
+      const empty =
+        cart.length === 0 &&
+        !customerName &&
+        !orderNotes &&
+        selectedTableId === undefined &&
+        selectedBillId === undefined
+      if (empty) {
+        window.localStorage.removeItem(draftKey)
+        return
+      }
+      window.localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          cart,
+          orderType,
+          customerName,
+          orderNotes,
+          billMode,
+          selectedTableId,
+          selectedBillId,
+        }),
+      )
+    } catch {
+      // Storage unavailable — ignore.
+    }
+  }, [
+    cart,
+    orderType,
+    customerName,
+    orderNotes,
+    billMode,
+    selectedTableId,
+    selectedBillId,
+    draftKey,
+  ])
+
+  // Prefill bill details once per attached bill — covers "Add order" from a
+  // bill card (initialBillId) as well as manual selection. Runs only once
+  // per bill so reactive bill refetches can't clobber user edits.
+  const prefilledBillRef = React.useRef<Id<"bills"> | null>(null)
+  React.useEffect(() => {
+    if (billMode !== "existing" || !selectedBillId) return
+    if (prefilledBillRef.current === selectedBillId) return
+    const bill = accessibleOpenBills.find((b) => b._id === selectedBillId)
+    if (!bill) return
+    prefilledBillRef.current = selectedBillId
+    if (bill.tableId) setSelectedTableId(bill.tableId)
+    if (bill.customerName) setCustomerName(bill.customerName)
+    if (bill.customerNote && !orderNotes) setOrderNotes(bill.customerNote)
+    if (
+      bill.type === "dine_in" ||
+      bill.type === "takeaway" ||
+      bill.type === "delivery"
+    ) {
+      setOrderType(bill.type)
+    }
+  }, [billMode, selectedBillId, accessibleOpenBills, orderNotes])
 
   // When switching to existing bill: pre-select latest existing bill if none chosen
   React.useEffect(() => {
@@ -297,6 +401,22 @@ export function PosOrderPage({
     setActiveStep("items")
   }
 
+  // Full reset after a successful submit — next order starts completely
+  // clean (no leftover table/client/bill from the previous order).
+  const resetOrder = () => {
+    setCart([])
+    setActiveStep("items")
+    setOrderType("dine_in")
+    setBillMode("new")
+    setSelectedTableId(undefined)
+    setSelectedBillId(undefined)
+    setCustomerName("")
+    setOrderNotes("")
+    try {
+      window.localStorage.removeItem(draftKey)
+    } catch {}
+  }
+
   // Totals Calculation
   const totalCents = cart.reduce((sum, item) => {
     const price =
@@ -365,8 +485,8 @@ export function PosOrderPage({
           () => {},
         )
         toast.success("Order dispatched to bar!")
-        clearCart()
-        navigate({ to: "/counter/dispatch" })
+        resetOrder()
+        navigate({ to: "/counter/bills" })
         return
       }
 
@@ -382,8 +502,8 @@ export function PosOrderPage({
           ? "Order sent to counter for dispatch"
           : "Order created",
       )
-      clearCart()
-      navigate({ to: isWaiter ? "/waiter/orders" : "/counter/dispatch" })
+      resetOrder()
+      navigate({ to: isWaiter ? "/waiter/bills" : "/counter/bills" })
     } catch (cause) {
       if (createdOrderId !== undefined) {
         try {
@@ -401,6 +521,34 @@ export function PosOrderPage({
   const showSuggestions =
     searchFocused && search.trim().length > 0 && allProductsForSearch !== undefined
 
+  // No open shift → the order form is locked; everything else stays usable.
+  if (sessionToken !== undefined && myShift !== undefined && myShift?.status !== "open") {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
+        <IconLock className="size-10 text-zinc-400" />
+        <div>
+          <p className="text-lg font-black text-zinc-900">Shift required</p>
+          <p className="mt-1 max-w-sm text-sm text-zinc-500">
+            {myShift?.status === "scheduled"
+              ? "You have a rostered shift — start it to create orders."
+              : "Start your shift to create orders. All sales are recorded on your shift register."}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <ShiftBar sessionToken={sessionToken} />
+          <Button
+            variant="outline"
+            onClick={() =>
+              navigate({ to: isWaiter ? "/waiter/bills" : "/counter/bills" })
+            }
+          >
+            Back to bills
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row gap-3">
       {/* Left Area: Catalog with Portrait Pictures */}
@@ -408,7 +556,7 @@ export function PosOrderPage({
         {/* Search with Live Dropdown Suggestions */}
         <div ref={searchContainerRef} className="relative w-full shrink-0 z-30">
           <div className="relative w-full">
-            <IconSearch className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
+            <IconSearch className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-600" />
             <Input
               value={search}
               onFocus={() => setSearchFocused(true)}
@@ -417,7 +565,7 @@ export function PosOrderPage({
                 setSearchFocused(true)
               }}
               placeholder="Search drinks, beers, spirits, cocktails, soft drinks..."
-              className="pl-10 h-11 rounded-xl bg-zinc-900 border-zinc-800 text-zinc-100 placeholder:text-zinc-500 font-medium text-sm focus-visible:ring-orange-500 shadow-md"
+              className="pl-10 h-11 rounded-xl bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-200 font-medium text-sm focus-visible:ring-orange-500 shadow-md"
             />
             {search ? (
               <button
@@ -426,7 +574,7 @@ export function PosOrderPage({
                   setSearch("")
                   setSearchFocused(false)
                 }}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800"
               >
                 <IconX className="size-4" />
               </button>
@@ -435,7 +583,7 @@ export function PosOrderPage({
 
           {/* Autocomplete Dropdown Matches */}
           {showSuggestions ? (
-            <div className="absolute left-0 right-0 top-12 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950/98 p-2 shadow-2xl backdrop-blur-xl">
+            <div className="absolute left-0 right-0 top-12 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-zinc-300 bg-zinc-50 p-2 shadow-2xl">
               {allProductsForSearch.length === 0 ? (
                 <div className="p-4 text-center text-xs text-zinc-500 font-bold">
                   No matching products found for "{search}"
@@ -453,22 +601,22 @@ export function PosOrderPage({
                     return (
                       <div
                         key={p._id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-900 bg-zinc-900/60 p-2 hover:bg-zinc-850 hover:border-zinc-700 transition-colors"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-300 bg-white/60 p-2 hover:bg-white hover:border-zinc-300 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           {p.imageUrl ? (
                             <img
                               src={p.imageUrl}
                               alt={p.name}
-                              className="size-11 rounded-lg object-cover bg-zinc-800 border border-zinc-700 shrink-0"
+                              className="size-11 rounded-lg object-cover bg-zinc-100 border border-zinc-300 shrink-0"
                             />
                           ) : (
-                            <div className="flex size-11 items-center justify-center rounded-lg bg-zinc-800 border border-zinc-700 text-orange-400 shrink-0 font-black text-xs">
+                            <div className="flex size-11 items-center justify-center rounded-lg bg-zinc-100 border border-zinc-300 text-orange-700 shrink-0 font-black text-xs">
                               XO
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="text-xs font-black text-zinc-100 truncate">
+                            <div className="text-xs font-black text-zinc-900 truncate">
                               {p.name}
                               {suggOut ? (
                                 <span className="ml-1.5 rounded bg-rose-600/90 px-1 py-0.5 text-[9px] font-black uppercase text-white align-middle">
@@ -476,14 +624,14 @@ export function PosOrderPage({
                                 </span>
                               ) : null}
                             </div>
-                            <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+                            <div className="flex items-center gap-1.5 text-[10px] text-zinc-600">
                               {p.brand ? <span>{p.brand}</span> : null}
                               {p.size ? <span>· {p.size}</span> : null}
-                              <span className="font-mono text-orange-400 font-extrabold">
+                              <span className="font-mono text-orange-700 font-extrabold">
                                 {formatCents(p.priceCents)}
                               </span>
                               {hasShots ? (
-                                <span className="font-mono text-emerald-400 font-extrabold">
+                                <span className="font-mono text-emerald-700 font-extrabold">
                                   · Shot: {formatCents(p.shotPriceCents!)}
                                 </span>
                               ) : null}
@@ -529,19 +677,19 @@ export function PosOrderPage({
           ) : null}
         </div>
 
-        {/* Category Horizontal Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none shrink-0">
+        {/* Category Filter Bar */}
+        <div className="flex flex-wrap items-center gap-1.5 pb-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setCategoryId("all")}
             className={cn(
-              "h-9 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer",
+              "h-8 px-3 rounded-lg text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer",
               categoryId === "all"
                 ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200 hover:bg-zinc-800",
+                : "bg-white text-zinc-600 border border-zinc-300 hover:text-zinc-800 hover:bg-zinc-100",
             )}
           >
-            All Items
+            All
           </button>
           {(categories ?? []).map((cat) => {
             const active = categoryId === cat._id
@@ -551,23 +699,13 @@ export function PosOrderPage({
                 type="button"
                 onClick={() => setCategoryId(cat._id)}
                 className={cn(
-                  "h-9 px-3 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5",
+                  "h-8 px-3 rounded-lg text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer",
                   active
                     ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
-                    : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200 hover:bg-zinc-800",
+                    : "bg-white text-zinc-600 border border-zinc-300 hover:text-zinc-800 hover:bg-zinc-100",
                 )}
               >
-                <span>{cat.name}</span>
-                {cat.productCount !== undefined ? (
-                  <span
-                    className={cn(
-                      "text-[10px] px-1.5 py-0.2 rounded-full font-extrabold",
-                      active ? "bg-black/40 text-white" : "bg-zinc-800 text-zinc-500",
-                    )}
-                  >
-                    {cat.productCount}
-                  </span>
-                ) : null}
+                {cat.name}
               </button>
             )
           })}
@@ -580,13 +718,13 @@ export function PosOrderPage({
               Loading products…
             </div>
           ) : products.length === 0 ? (
-            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 p-8 text-center">
+            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 p-8 text-center">
               <IconShoppingBag className="size-10 text-zinc-600 mb-2" />
-              <p className="text-sm font-bold text-zinc-300">No products found</p>
+              <p className="text-sm font-bold text-zinc-700">No products found</p>
               <p className="text-xs text-zinc-500 mt-1">Try another search or category filter.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">
               {products.map((p) => {
                 const inCartQty = cart
                   .filter((l) => l.product._id === p._id && !l.soldAsShots)
@@ -609,14 +747,14 @@ export function PosOrderPage({
                       if (!outOfStock) addToCart(p, false)
                     }}
                     className={cn(
-                      "group flex flex-col justify-between rounded-2xl border border-zinc-800/90 bg-zinc-900/90 p-2.5 shadow-md hover:border-orange-500/60 hover:bg-zinc-850/90 transition-all overflow-hidden",
+                      "group flex flex-col justify-between rounded-2xl border border-zinc-300/90 bg-white p-2 shadow-xl hover:border-orange-500/60 hover:-translate-y-0.5 hover:shadow-2xl transition-all overflow-hidden",
                       outOfStock
                         ? "opacity-50 cursor-not-allowed"
                         : "cursor-pointer active:scale-[0.98]",
                     )}
                   >
-                    {/* Portrait Picture Container (Enlarged) */}
-                    <div className="relative aspect-3/4 w-full overflow-hidden rounded-xl bg-zinc-950 border border-zinc-800/80 mb-2.5">
+                    {/* Product Picture Container */}
+                    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-zinc-50 border border-zinc-300/80 mb-2">
                       {p.imageUrl ? (
                         <img
                           src={p.imageUrl}
@@ -633,11 +771,11 @@ export function PosOrderPage({
                       {/* Stylish Graphic Fallback */}
                       <div
                         className={cn(
-                          "flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-zinc-850 to-zinc-950 p-3 text-center",
+                          "flex h-full w-full flex-col items-center justify-center bg-white p-3 text-center",
                           p.imageUrl ? "hidden" : "flex",
                         )}
                       >
-                        <span className="text-xl font-black text-orange-400/80">
+                        <span className="text-xl font-black text-orange-700/80">
                           {p.name.slice(0, 2).toUpperCase()}
                         </span>
                         <span className="text-[10px] text-zinc-500 font-bold mt-1 line-clamp-1">
@@ -648,7 +786,7 @@ export function PosOrderPage({
                       {/* Top Badges */}
                       <div className="absolute top-2 left-2 flex flex-wrap gap-1">
                         {p.size ? (
-                          <span className="rounded-md bg-black/80 px-2 py-0.5 text-[10px] font-black uppercase text-zinc-200 backdrop-blur-xs border border-zinc-700/50">
+                          <span className="rounded-md bg-zinc-50 px-2 py-0.5 text-[10px] font-black uppercase text-zinc-800 border border-zinc-300">
                             {p.size}
                           </span>
                         ) : null}
@@ -662,7 +800,7 @@ export function PosOrderPage({
 
                       {/* Out of stock overlay */}
                       {outOfStock ? (
-                        <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/80 backdrop-blur-[1px]">
+                        <div className="absolute inset-0 flex items-center justify-center bg-zinc-50">
                           <span className="rounded-lg border border-rose-500/50 bg-rose-600/90 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-white">
                             Out of stock
                           </span>
@@ -679,10 +817,10 @@ export function PosOrderPage({
 
                     {/* Product Name & Brand */}
                     <div className="px-1">
-                      <h3 className="text-xs font-black text-zinc-100 line-clamp-1 leading-snug">
+                      <h3 className="text-xs font-black text-zinc-900 line-clamp-1 leading-snug">
                         {p.name}
                       </h3>
-                      <p className="text-[10px] font-bold text-zinc-400 truncate mt-0.5">
+                      <p className="text-[10px] font-bold text-zinc-600 truncate mt-0.5">
                         {p.brand ?? "Beverage"}
                       </p>
                     </div>
@@ -698,9 +836,9 @@ export function PosOrderPage({
                           addToCart(p, false)
                         }}
                         className={cn(
-                          "flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-black transition-all",
+                          "flex items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-black transition-all",
                           outOfStock
-                            ? "bg-zinc-800 text-zinc-500 cursor-not-allowed"
+                            ? "bg-zinc-100 text-zinc-500 cursor-not-allowed"
                             : cn(
                                 "cursor-pointer active:scale-95 text-white",
                                 inCartQty > 0
@@ -728,9 +866,9 @@ export function PosOrderPage({
                             addToCart(p, true)
                           }}
                           className={cn(
-                            "flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-black transition-all",
+                            "flex items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-black transition-all",
                             outOfStock
-                              ? "bg-zinc-800 text-zinc-500 cursor-not-allowed"
+                              ? "bg-zinc-100 text-zinc-500 cursor-not-allowed"
                               : cn(
                                   "cursor-pointer active:scale-95 text-white",
                                   inCartShots > 0
@@ -759,7 +897,7 @@ export function PosOrderPage({
       </div>
 
       {/* Right Area: Order Form Panel (Tab 1: Items & Quantities, Tab 2: Seating & Bill) */}
-      <div className="hidden lg:flex w-96 shrink-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/90 shadow-xl overflow-hidden min-h-0">
+      <div className="hidden lg:flex w-96 shrink-0 flex-col rounded-2xl border-2 border-zinc-300 bg-white shadow-2xl overflow-hidden min-h-0">
         <CartTabsPanel
           station={station}
           cart={cart}
@@ -791,12 +929,12 @@ export function PosOrderPage({
       </div>
 
       {/* Mobile Floating Cart Trigger */}
-      <div className="lg:hidden flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900 p-3 shadow-xl">
+      <div className="lg:hidden flex items-center justify-between rounded-2xl border border-zinc-300 bg-white p-3 shadow-xl">
         <div>
-          <span className="text-xs text-zinc-400 font-bold">
+          <span className="text-xs text-zinc-600 font-bold">
             {totalItemsCount} item(s) in cart
           </span>
-          <div className="text-base font-black text-emerald-400 font-mono">
+          <div className="text-base font-black text-emerald-700 font-mono">
             {formatCents(totalCents)}
           </div>
         </div>
@@ -811,15 +949,15 @@ export function PosOrderPage({
 
       {/* Mobile Modal Drawer */}
       {mobileCartOpen ? (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm">
+        <div className="lg:hidden fixed inset-0 z-50 flex flex-col bg-zinc-50">
           <div className="flex-1" onClick={() => setMobileCartOpen(false)} />
-          <div className="flex max-h-[85vh] w-full flex-col rounded-t-3xl border-t border-zinc-800 bg-zinc-900 p-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
-              <h2 className="text-base font-black text-zinc-100">Order Cart</h2>
+          <div className="flex max-h-[85vh] w-full flex-col rounded-t-3xl border-t border-zinc-300 bg-white p-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-300">
+              <h2 className="text-base font-black text-zinc-900">Order Cart</h2>
               <button
                 type="button"
                 onClick={() => setMobileCartOpen(false)}
-                className="text-zinc-400 hover:text-zinc-100"
+                className="text-zinc-600 hover:text-zinc-900"
               >
                 <IconX className="size-5" />
               </button>
@@ -924,9 +1062,8 @@ function CartTabsPanel({
 }) {
   const isWaiter = station === "waiter"
   const selectedBill = openBills.find((b) => b._id === selectedBillId)
-  const [newBillModalOpen, setNewBillModalOpen] = React.useState(false)
-  const [existingBillModalOpen, setExistingBillModalOpen] = React.useState(false)
   const [tableSearch, setTableSearch] = React.useState("")
+  const [tablePickerOpen, setTablePickerOpen] = React.useState(false)
 
   const filteredTables = React.useMemo(() => {
     const q = tableSearch.trim().toLowerCase()
@@ -939,18 +1076,42 @@ function CartTabsPanel({
     )
   }, [tables, tableSearch])
 
+  // Subtle autocomplete — names/notes already used on bills and occupied
+  // tables, offered via native <datalist> (no custom dropdown UI).
+  const nameSuggestions = React.useMemo(() => {
+    const set = new Set<string>()
+    for (const b of openBills) {
+      if (b.customerName) set.add(b.customerName)
+    }
+    for (const t of tables) {
+      if (t.customerName) set.add(t.customerName)
+    }
+    return [...set].sort()
+  }, [openBills, tables])
+
+  const noteSuggestions = React.useMemo(() => {
+    const set = new Set<string>()
+    for (const b of openBills) {
+      if (b.customerNote) set.add(b.customerNote)
+    }
+    for (const t of tables) {
+      if (t.customerNote) set.add(t.customerNote)
+    }
+    return [...set].sort()
+  }, [openBills, tables])
+
   return (
     <div className="flex h-full flex-col p-3.5 gap-3 min-h-0">
       {/* 2-Step Tabs Header: Step 1 (Items) -> Step 2 (Table & Bill) */}
-      <div className="flex rounded-xl bg-zinc-950 p-1 border border-zinc-800 shrink-0">
+      <div className="flex rounded-lg bg-zinc-100 p-1 border border-zinc-300 shrink-0">
         <button
           type="button"
           onClick={() => setActiveStep("items")}
           className={cn(
-            "flex-1 py-2 text-xs font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5",
+            "flex-1 py-1.5 text-[11px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer flex items-center justify-center gap-1",
             activeStep === "items"
-              ? "bg-zinc-800 text-zinc-100 shadow-sm border border-zinc-700"
-              : "text-zinc-400 hover:text-zinc-200",
+              ? "bg-white text-zinc-900 shadow-sm border border-zinc-300"
+              : "text-zinc-500 hover:text-zinc-700",
           )}
         >
           <span>1. Items ({totalItemsCount})</span>
@@ -963,10 +1124,10 @@ function CartTabsPanel({
           }}
           disabled={cart.length === 0}
           className={cn(
-            "flex-1 py-2 text-xs font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5",
+            "flex-1 py-1.5 text-[11px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer flex items-center justify-center gap-1",
             activeStep === "bill"
-              ? "bg-emerald-500 text-black shadow-md font-extrabold"
-              : "text-zinc-400 hover:text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed",
+              ? "bg-emerald-600 text-white! shadow-lg shadow-emerald-600/40 ring-2 ring-emerald-400/60 scale-[1.03] z-10"
+              : "bg-white/70 text-zinc-600 border border-zinc-300 hover:bg-white hover:text-zinc-800 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed",
           )}
         >
           <IconReceipt className="size-3.5" />
@@ -977,15 +1138,15 @@ function CartTabsPanel({
       {/* STEP 1: All Items & Quantities List */}
       {activeStep === "items" ? (
         <div className="flex flex-1 flex-col min-h-0 gap-3">
-          <div className="flex items-center justify-between pb-1 border-b border-zinc-800 shrink-0">
-            <span className="text-xs font-black uppercase text-zinc-400">
+          <div className="flex items-center justify-between pb-1 border-b border-zinc-300 shrink-0">
+            <span className="text-xs font-black uppercase text-zinc-600">
               Selected Products ({totalItemsCount})
             </span>
             {cart.length > 0 ? (
               <button
                 type="button"
                 onClick={clearCart}
-                className="text-[11px] font-bold text-rose-400 hover:text-rose-300 cursor-pointer"
+                className="text-[11px] font-bold text-rose-700 hover:text-rose-700 cursor-pointer"
               >
                 Clear Cart
               </button>
@@ -996,7 +1157,7 @@ function CartTabsPanel({
             {cart.length === 0 ? (
               <div className="flex h-48 flex-col items-center justify-center text-center text-zinc-500 text-xs">
                 <IconShoppingBag className="size-8 text-zinc-600 mb-2" />
-                <p className="font-bold text-zinc-400">Cart is empty</p>
+                <p className="font-bold text-zinc-600">Cart is empty</p>
                 <p className="text-[11px] text-zinc-600 mt-0.5">
                   Tap products or search suggestions to add items.
                 </p>
@@ -1015,11 +1176,11 @@ function CartTabsPanel({
                 return (
                   <div
                     key={`${line.product._id}-${line.soldAsShots ? "shot" : "unit"}`}
-                    className="flex flex-col gap-1.5 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5"
+                    className="flex flex-col gap-1.5 rounded-xl border border-zinc-300/80 bg-zinc-50/70 p-2.5"
                   >
                     <div className="flex items-start justify-between gap-1">
                       <div className="min-w-0">
-                        <span className="text-xs font-bold text-zinc-200 line-clamp-1">
+                        <span className="text-xs font-bold text-zinc-800 line-clamp-1">
                           {line.product.name}
                         </span>
 
@@ -1033,7 +1194,7 @@ function CartTabsPanel({
                                 "px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer",
                                 !line.soldAsShots
                                   ? "bg-orange-500 text-white shadow-xs"
-                                  : "bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800",
+                                  : "bg-white text-zinc-600 hover:text-zinc-800 border border-zinc-300",
                               )}
                             >
                               {line.product.unit ? line.product.unit : "Unit"}
@@ -1045,7 +1206,7 @@ function CartTabsPanel({
                                 "px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-0.5",
                                 line.soldAsShots
                                   ? "bg-emerald-500 text-white shadow-xs"
-                                  : "bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800",
+                                  : "bg-white text-zinc-600 hover:text-zinc-800 border border-zinc-300",
                               )}
                             >
                               <IconGlassFull className="size-2.5" />
@@ -1056,36 +1217,36 @@ function CartTabsPanel({
                             </span>
                           </div>
                         ) : (
-                          <span className="text-[10px] text-zinc-400 flex items-center gap-1 font-mono mt-0.5">
-                            <span className="text-orange-400 font-bold">
+                          <span className="text-[10px] text-zinc-600 flex items-center gap-1 font-mono mt-0.5">
+                            <span className="text-orange-700 font-bold">
                               {line.product.unit ? line.product.unit : "Unit"}
                             </span>
                             · {formatCents(unitPrice)}
                           </span>
                         )}
                       </div>
-                      <span className="text-xs font-black tabular-nums text-zinc-100 font-mono">
+                      <span className="text-xs font-black tabular-nums text-zinc-900 font-mono">
                         {formatCents(lineTotal)}
                       </span>
                     </div>
 
                     {/* Stepper with Add / Minus buttons */}
                     <div className="flex items-center justify-between pt-1">
-                      <div className="flex items-center gap-1.5 rounded-lg bg-zinc-900 border border-zinc-800 p-0.5">
+                      <div className="flex items-center gap-1.5 rounded-lg bg-white border border-zinc-300 p-0.5">
                         <button
                           type="button"
                           onClick={() => changeQty(idx, -1)}
-                          className="size-7 flex items-center justify-center rounded-md text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                          className="size-7 flex items-center justify-center rounded-md text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
                         >
                           <IconMinus className="size-3.5" />
                         </button>
-                        <span className="w-7 text-center text-xs font-black tabular-nums text-zinc-100 font-mono">
+                        <span className="w-7 text-center text-xs font-black tabular-nums text-zinc-900 font-mono">
                           {line.quantity}
                         </span>
                         <button
                           type="button"
                           onClick={() => changeQty(idx, 1)}
-                          className="size-7 flex items-center justify-center rounded-md text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                          className="size-7 flex items-center justify-center rounded-md text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
                         >
                           <IconPlus className="size-3.5" />
                         </button>
@@ -1094,7 +1255,7 @@ function CartTabsPanel({
                       <button
                         type="button"
                         onClick={() => removeFromCart(idx)}
-                        className="size-7 flex items-center justify-center text-zinc-500 hover:text-rose-400 cursor-pointer"
+                        className="size-7 flex items-center justify-center text-zinc-500 hover:text-rose-700 cursor-pointer"
                         title="Remove item"
                       >
                         <IconTrash className="size-4" />
@@ -1106,35 +1267,89 @@ function CartTabsPanel({
             )}
           </div>
 
-          {/* Bottom Bar: Total and Next Step */}
-          <div className="pt-2 border-t border-zinc-800 shrink-0 space-y-2">
+          {/* Bottom Bar: Total and Next Step / Direct Send when bill attached */}
+          <div className="pt-2 border-t border-zinc-300 shrink-0 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-black uppercase text-zinc-400">Total</span>
-              <span className="text-xl font-black text-emerald-400 font-mono tabular-nums">
+              <span className="text-xs font-black uppercase text-zinc-600">Total</span>
+              <span className="text-xl font-black text-emerald-700 font-mono tabular-nums">
                 {formatCents(totalCents)}
               </span>
             </div>
 
-            <Button
-              disabled={cart.length === 0}
-              onClick={() => setActiveStep("bill")}
-              className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
-            >
-              <span>Next: Attach Bill & Seating</span>
-              <IconArrowRight className="size-4" />
-            </Button>
+            {billMode === "existing" && selectedBillId ? (
+              <>
+                {/* Attached-bill confirmation strip */}
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5">
+                  <IconReceipt className="size-3.5 shrink-0 text-emerald-700" />
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-black text-emerald-800">
+                    Adding to {selectedBill?.customerName || (selectedBill?.tableNumber ? `Table ${selectedBill.tableNumber}` : "existing bill")}
+                    {selectedBill ? (
+                      <span className="font-mono font-bold text-emerald-700/80">
+                        {" "}· #{selectedBill.billNumber}
+                      </span>
+                    ) : null}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep("bill")}
+                    className="shrink-0 cursor-pointer text-[10px] font-black uppercase tracking-wide text-emerald-700 underline underline-offset-2 hover:text-emerald-900"
+                  >
+                    Details
+                  </button>
+                </div>
+
+                {isWaiter ? (
+                  <Button
+                    disabled={cart.length === 0 || pendingSubmit}
+                    onClick={() =>
+                      onSubmit("send", {
+                        billMode: "existing",
+                        billId: selectedBillId,
+                      })
+                    }
+                    className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white! font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
+                  >
+                    <IconSend className="size-4" />
+                    {pendingSubmit ? "Sending..." : "Send to Bar / Counter"}
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={cart.length === 0 || pendingSubmit}
+                    onClick={() =>
+                      onSubmit("dispatch_now", {
+                        billMode: "existing",
+                        billId: selectedBillId,
+                      })
+                    }
+                    className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white! font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
+                  >
+                    <IconCheck className="size-4 stroke-[3]" />
+                    {pendingSubmit ? "Dispatching..." : "Dispatch Now"}
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button
+                disabled={cart.length === 0}
+                onClick={() => setActiveStep("bill")}
+                className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white! font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
+              >
+                <span>Next: Attach Bill & Seating</span>
+                <IconArrowRight className="size-4" />
+              </Button>
+            )}
           </div>
         </div>
       ) : (
         /* STEP 2: Seating & Attach Bill Step */
         <div className="flex flex-1 flex-col min-h-0 gap-3 justify-between">
-          <div className="space-y-3 overflow-y-auto pr-1">
+          <div className="space-y-5 overflow-y-auto pr-1">
             {/* Ultra-compact Dine In / Takeaway / Delivery Buttons */}
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider text-zinc-400 mb-1 block">
+              <label className="text-[10px] font-black uppercase tracking-wider text-zinc-600 mb-1 block">
                 Order Type
               </label>
-              <div className="flex rounded-lg bg-zinc-950 p-0.5 border border-zinc-800">
+              <div className="flex rounded-lg bg-zinc-50 p-0.5 border border-zinc-300">
                 {(["dine_in", "takeaway", "delivery"] as const).map((t) => (
                   <button
                     key={t}
@@ -1144,7 +1359,7 @@ function CartTabsPanel({
                       "flex-1 h-6 py-0 px-1 text-[9px] font-black uppercase tracking-wider rounded transition-all cursor-pointer",
                       orderType === t
                         ? "bg-orange-500 text-white shadow-xs"
-                        : "text-zinc-400 hover:text-zinc-200",
+                        : "text-zinc-600 hover:text-zinc-800",
                     )}
                   >
                     {t.replace("_", " ")}
@@ -1153,586 +1368,337 @@ function CartTabsPanel({
               </div>
             </div>
 
-            {/* Bill Destination: two bold actions — New Bill (primary), Existing Bill (green) */}
-            <div className="space-y-2.5">
-              <label className="text-[10px] font-black uppercase tracking-wider text-zinc-400 block">
-                Bill Destination
-              </label>
-
-              {/* New Bill Button (primary orange) */}
-              <button
-                type="button"
-                onClick={() => { setBillMode("new"); setNewBillModalOpen(true) }}
-                className={cn(
-                  "w-full flex items-center gap-3 p-3.5 rounded-xl border-2 transition-all cursor-pointer text-left shadow-lg",
-                  billMode === "new" && selectedBillId === undefined
-                    ? "border-orange-300 bg-orange-600 text-white ring-2 ring-orange-300/60 scale-[1.01]"
-                    : "border-orange-800/70 bg-orange-600/95 text-white hover:bg-orange-500",
-                )}
-              >
-                <div className="size-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                  <IconPlus className="size-5 stroke-[3] text-white" />
+            {/* Bill details — attached existing bill strip, otherwise the new-bill form */}
+            {billMode === "existing" && selectedBill ? (
+              <div className="flex items-center gap-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 p-3.5 shadow-sm">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white!">
+                  <IconReceipt className="size-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-black text-white">New Bill</div>
-                  {billMode === "new" && selectedBillId === undefined && (selectedTableId || customerName) ? (
-                    <div className="text-[11px] text-orange-100 font-bold truncate mt-0.5">
-                      {customerName || ""}
-                      {selectedTableId ? ` · T${tables.find(t => t._id === selectedTableId)?.tableNumber ?? ""}` : ""}
-                      {orderNotes ? ` · "${orderNotes}"` : ""}
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-orange-100/80 font-semibold mt-0.5">Create a fresh tab — pick table & client</div>
-                  )}
-                </div>
-                <IconArrowRight className="size-5 shrink-0 text-white/90" />
-              </button>
-
-              {/* Add to Existing Bill Button (green) */}
-              <button
-                type="button"
-                onClick={() => { setBillMode("existing"); setExistingBillModalOpen(true) }}
-                className={cn(
-                  "w-full flex items-center gap-3 p-3.5 rounded-xl border-2 transition-all cursor-pointer text-left shadow-lg",
-                  billMode === "existing" && selectedBill
-                    ? "border-emerald-300 bg-emerald-600 text-white ring-2 ring-emerald-300/60 scale-[1.01]"
-                    : "border-emerald-800/70 bg-emerald-600/95 text-white hover:bg-emerald-500",
-                )}
-              >
-                <div className="size-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                  <IconReceipt className="size-5 text-white" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-black text-white">
-                    Add to Existing Bill
-                    <span className="ml-1.5 text-[10px] font-bold bg-white/20 rounded px-1.5 py-0.5">
-                      {openBills.length} open
+                  <div className="text-sm font-black text-emerald-900">
+                    {selectedBill.customerName ||
+                      (selectedBill.tableNumber
+                        ? `Table ${selectedBill.tableNumber}`
+                        : "Existing bill")}
+                    <span className="ml-1.5 font-mono text-[10px] font-bold text-emerald-700">
+                      #{selectedBill.billNumber}
                     </span>
                   </div>
-                  {billMode === "existing" && selectedBill ? (
-                    <div className="text-[11px] text-emerald-100 font-bold truncate mt-0.5">
-                      {selectedBill.customerName || (selectedBill.tableNumber ? `Table ${selectedBill.tableNumber}` : "Walk-in")}
-                      <span className="font-mono text-emerald-100/80 ml-1 font-semibold text-[10px]">#{selectedBill.billNumber}</span>
-                      <span className="ml-1 font-mono font-black text-white">· {formatCents(selectedBill.totalCents)}</span>
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-emerald-100/80 font-semibold mt-0.5">Merge order into an open tab or bill</div>
-                  )}
-                </div>
-                <IconArrowRight className="size-5 shrink-0 text-white/90" />
-              </button>
-            </div>
-
-            {/* Summary preview */}
-            <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5 text-xs space-y-1.5 mt-1">
-              <div className="flex justify-between text-zinc-400">
-                <span>Items in Order:</span>
-                <span className="font-bold text-zinc-200">{totalItemsCount}</span>
-              </div>
-              <div className="flex justify-between text-zinc-400">
-                <span>This Order Total:</span>
-                <span className="font-mono font-black text-emerald-400">
-                  {formatCents(totalCents)}
-                </span>
-              </div>
-              {billMode === "existing" && selectedBill ? (
-                <div className="pt-1 border-t border-zinc-800/80 flex justify-between text-zinc-300">
-                  <span className="font-bold">Estimated Bill Total:</span>
-                  <span className="font-mono font-black text-emerald-300">
-                    {formatCents(selectedBill.totalCents + totalCents)}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-
-            {/* ── NEW BILL MODAL (Simple, White Background like Existing Bill) ── */}
-            {newBillModalOpen && (
-              <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-                <div
-                  className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-                  onClick={() => setNewBillModalOpen(false)}
-                />
-                <div className="relative w-full sm:max-w-lg bg-white text-zinc-900 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[90vh] flex flex-col z-10 overflow-hidden border border-zinc-200">
-                  {/* Header (White Background) */}
-                  <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-zinc-200 bg-white shrink-0">
-                    <div className="flex items-center gap-2.5">
-                      <div className="size-9 rounded-lg bg-emerald-500 flex items-center justify-center text-black font-black shadow-xs">
-                        <IconPlus className="size-4 stroke-[3]" />
-                      </div>
-                      <div>
-                        <div className="text-sm font-black text-zinc-900">New Bill Setup</div>
-                        <div className="text-[11px] text-zinc-500 font-medium">
-                          Select table, add client name & description
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNewBillModalOpen(false)}
-                      className="size-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center cursor-pointer text-zinc-600 transition-colors"
-                    >
-                      <IconX className="size-4" />
-                    </button>
+                  <div className="text-[11px] font-bold text-emerald-700">
+                    {selectedBill.orderCount} order
+                    {selectedBill.orderCount !== 1 ? "s" : ""} ·{" "}
+                    {formatCents(selectedBill.totalCents)}
                   </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillMode("new")
+                    handleBillSelect("new")
+                  }}
+                  className="shrink-0 cursor-pointer rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-800 hover:bg-emerald-100"
+                >
+                  New bill instead
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3 rounded-xl border border-zinc-300 bg-white p-3.5 shadow-sm">
+                {/* Table Number — type to filter, pick from list */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
+                    Table Number
+                  </label>
+                  <div className="relative">
+                    <IconSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-500 pointer-events-none" />
+                    <Input
+                      value={tableSearch}
+                      onChange={(e) => {
+                        setTableSearch(e.target.value)
+                        setTablePickerOpen(true)
+                      }}
+                      onFocus={() => setTablePickerOpen(true)}
+                      onBlur={() =>
+                        setTimeout(() => setTablePickerOpen(false), 150)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && filteredTables.length > 0) {
+                          e.preventDefault()
+                          const first = filteredTables[0]
+                          setSelectedTableId(first._id)
+                          if (first.customerName && !customerName) {
+                            setCustomerName(first.customerName)
+                          }
+                          setTableSearch("")
+                          setTablePickerOpen(false)
+                        }
+                        if (e.key === "Escape") setTablePickerOpen(false)
+                      }}
+                      placeholder="Type table # or section…"
+                      className={cn(
+                        "h-10 pl-10 pr-16 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-200 text-sm font-semibold focus-visible:ring-emerald-500 shadow-sm",
+                        selectedTableId &&
+                          "border-emerald-500 ring-1 ring-emerald-500/40",
+                      )}
+                    />
+                    {selectedTableId && !tableSearch ? (
+                      <span className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white!">
+                        {tables.find((t) => t._id === selectedTableId)
+                          ?.tableNumber ?? ""}
+                      </span>
+                    ) : null}
+                    {selectedTableId || tableSearch ? (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onMouseDown={(e) => {
+                          e.preventDefault()
+                          setSelectedTableId(undefined)
+                          setTableSearch("")
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 size-6 flex items-center justify-center cursor-pointer"
+                        title="Clear — use walk-in"
+                      >
+                        <IconX className="size-4" />
+                      </button>
+                    ) : tableSearch ? (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onMouseDown={(e) => {
+                          e.preventDefault()
+                          setTableSearch("")
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 size-6 flex items-center justify-center cursor-pointer"
+                      >
+                        <IconX className="size-4" />
+                      </button>
+                    ) : null}
 
-                  {/* Body (Simple white form with clear sections) */}
-                  <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 bg-zinc-50/70">
-                    {/* 1. Select Table with quick search */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-black uppercase tracking-wider text-zinc-700 block">
-                          1. Select Table (Seating)
-                        </label>
-                        <span className="text-[11px] font-bold text-emerald-600">
-                          {selectedTableId
-                            ? `Table ${tables.find((t) => t._id === selectedTableId)?.tableNumber ?? ""} selected`
-                            : "Walk-in / Bar selected"}
-                        </span>
-                      </div>
-
-                      {/* Quick Search Input for Table # or Section */}
-                      <div className="relative">
-                        <IconSearch className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-zinc-400 pointer-events-none" />
-                        <Input
-                          value={tableSearch}
-                          onChange={(e) => setTableSearch(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && filteredTables.length > 0) {
-                              e.preventDefault()
-                              const first = filteredTables[0]
-                              setSelectedTableId(first._id)
-                              if (first.customerName && !customerName) {
-                                setCustomerName(first.customerName)
-                              }
-                            }
+                    {/* Dropdown options */}
+                    {tablePickerOpen ? (
+                      <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg">
+                        {/* Walk-in */}
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault()
+                            setSelectedTableId(undefined)
+                            setTableSearch("")
+                            setTablePickerOpen(false)
                           }}
-                          placeholder="Type table # or section (e.g. 1, 2, 3, VIP, Floor)..."
-                          className="h-9 pl-9 pr-8 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-400 text-xs focus-visible:ring-emerald-500 shadow-xs"
-                        />
-                        {tableSearch ? (
-                          <button
-                            type="button"
-                            onClick={() => setTableSearch("")}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 size-4 flex items-center justify-center cursor-pointer"
-                          >
-                            <IconX className="size-3.5" />
-                          </button>
-                        ) : null}
-                      </div>
-
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto p-1.5 bg-white rounded-xl border border-zinc-200 shadow-xs">
-                        {/* Walk-in Option */}
-                        {(!tableSearch.trim() ||
-                          "walk-in bar no table".includes(
-                            tableSearch.trim().toLowerCase(),
-                          )) && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedTableId(undefined)}
                           className={cn(
-                            "flex flex-col items-center justify-center p-2 rounded-xl border transition-all cursor-pointer text-center relative",
+                            "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-semibold transition-colors cursor-pointer",
                             !selectedTableId
-                              ? "border-emerald-500 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-500 font-bold shadow-xs"
-                              : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 text-zinc-600",
+                              ? "bg-emerald-500 text-white!"
+                              : "text-zinc-800 hover:bg-zinc-100",
                           )}
                         >
-                          <div
-                            className={cn(
-                              "size-4 rounded border flex items-center justify-center absolute top-1.5 right-1.5",
-                              !selectedTableId
-                                ? "border-emerald-500 bg-emerald-500 text-white"
-                                : "border-zinc-300 bg-white",
-                            )}
-                          >
-                            {!selectedTableId && <IconCheck className="size-3 stroke-[3]" />}
-                          </div>
-                          <span className="text-xs font-black">Walk-in</span>
-                          <span className="text-[9px] text-zinc-400">Bar tab</span>
+                          <IconArmchair className="size-4 shrink-0" />
+                          <span>Walk-in / Bar</span>
+                          {!selectedTableId ? (
+                            <IconCheck className="size-4 ml-auto" />
+                          ) : null}
                         </button>
-                        )}
-
-                        {/* Tables List */}
+                        <div className="border-t border-zinc-200" />
                         {filteredTables.map((tbl) => {
-                          const isTblSelected = selectedTableId === tbl._id
+                          const isSel = selectedTableId === tbl._id
                           return (
                             <button
                               key={tbl._id}
                               type="button"
-                              onClick={() => {
+                              onMouseDown={(e) => {
+                                e.preventDefault()
                                 setSelectedTableId(tbl._id)
                                 if (tbl.customerName && !customerName) {
                                   setCustomerName(tbl.customerName)
                                 }
+                                setTableSearch("")
+                                setTablePickerOpen(false)
                               }}
                               className={cn(
-                                "flex flex-col items-center justify-center p-2 rounded-xl border transition-all cursor-pointer text-center relative",
-                                isTblSelected
-                                  ? "border-emerald-500 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-500 font-bold shadow-xs"
-                                  : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 text-zinc-700",
+                                "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-semibold transition-colors cursor-pointer",
+                                isSel
+                                  ? "bg-emerald-500 text-white!"
+                                  : "text-zinc-800 hover:bg-zinc-100",
                               )}
                             >
-                              <div
+                              <span
                                 className={cn(
-                                  "size-4 rounded border flex items-center justify-center absolute top-1.5 right-1.5",
-                                  isTblSelected
-                                    ? "border-emerald-500 bg-emerald-500 text-white"
-                                    : "border-zinc-300 bg-white",
+                                  "flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-black",
+                                  isSel
+                                    ? "bg-white/20 text-white!"
+                                    : "bg-zinc-100 text-zinc-700",
                                 )}
                               >
-                                {isTblSelected && <IconCheck className="size-3 stroke-[3]" />}
-                              </div>
-                              <span className="text-xs font-black">T{tbl.tableNumber}</span>
-                              <span className="text-[9px] text-zinc-500 truncate max-w-full">
-                                {tbl.section}
+                                {tbl.tableNumber}
                               </span>
+                              <span className="truncate">
+                                Table {tbl.tableNumber}
+                                {tbl.section ? ` · ${tbl.section}` : ""}
+                                {tbl.name ? ` · ${tbl.name}` : ""}
+                              </span>
+                              {isSel ? (
+                                <IconCheck className="size-4 ml-auto shrink-0" />
+                              ) : null}
                             </button>
                           )
                         })}
-
-                        {filteredTables.length === 0 && Boolean(tableSearch.trim()) && (
-                          <div className="col-span-full py-4 text-center text-xs text-zinc-400">
+                        {filteredTables.length === 0 ? (
+                          <div className="px-4 py-4 text-center text-xs font-semibold text-zinc-500">
                             No tables matching "{tableSearch}"
                           </div>
-                        )}
+                        ) : null}
                       </div>
-                    </div>
+                    ) : null}
+                  </div>
+                </div>
 
-                    {/* 2. Client / Guest Name */}
-                    <div className="space-y-1">
-                      <label className="text-xs font-black uppercase tracking-wider text-zinc-700 block">
-                        2. Client / Guest Name
-                      </label>
-                      <Input
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="e.g. VIP Mike, Sarah, Table 4 guest..."
-                        className="h-10 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-400 text-sm focus-visible:ring-emerald-500 shadow-xs"
-                      />
-                    </div>
-
-                    {/* 3. Description / Note */}
-                    <div className="space-y-1">
-                      <label className="text-xs font-black uppercase tracking-wider text-zinc-700 block">
-                        3. Description / Note
-                      </label>
-                      <Input
-                        value={orderNotes}
-                        onChange={(e) => setOrderNotes(e.target.value)}
-                        placeholder="e.g. Birthday party, Counter seat 2, Corporate account..."
-                        className="h-10 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-400 text-sm focus-visible:ring-emerald-500 shadow-xs"
-                      />
-                    </div>
-
-                    {/* 4. Order Type */}
-                    <div className="space-y-1">
-                      <label className="text-xs font-black uppercase tracking-wider text-zinc-700 block">
-                        4. Order Type
-                      </label>
-                      <div className="flex rounded-xl border border-zinc-200 bg-white p-1 gap-1 shadow-xs">
-                        {(["dine_in", "takeaway", "delivery"] as const).map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => setOrderType(t)}
-                            className={cn(
-                              "flex-1 h-8 text-xs font-black uppercase rounded-lg transition-all cursor-pointer",
-                              orderType === t
-                                ? "bg-emerald-600 text-white shadow-xs"
-                                : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100",
-                            )}
-                          >
-                            {t.replace("_", " ")}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {/* Client / Guest Name */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block placeholder:text-zinc-200">
+                      Client / Guest Name
+                    </label>
+                    <SuggestInput
+                      value={customerName}
+                      onChange={setCustomerName} 
+                      suggestions={nameSuggestions}
+                    />
                   </div>
 
-                  {/* Footer (White Background - Direct Actions) */}
-                  <div className="px-5 py-3 border-t border-zinc-200 bg-white shrink-0 flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => setNewBillModalOpen(false)}
-                      className="h-10 px-3 rounded-xl font-bold text-xs border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 cursor-pointer"
-                    >
-                      Cancel
-                    </Button>
-
-                    {isWaiter ? (
-                      <Button
-                        disabled={cart.length === 0 || pendingSubmit}
-                        onClick={async () => {
-                          setBillMode("new")
-                          handleBillSelect("new")
-                          await onSubmit("send", { billMode: "new" })
-                          setNewBillModalOpen(false)
-                        }}
-                        className="flex-1 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-sm gap-1.5"
-                      >
-                        <IconSend className="size-4" />
-                        {pendingSubmit ? "Sending..." : "Send to Bar / Counter"}
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          variant="outline"
-                          disabled={cart.length === 0 || pendingSubmit}
-                          onClick={async () => {
-                            setBillMode("new")
-                            handleBillSelect("new")
-                            await onSubmit("send", { billMode: "new" })
-                            setNewBillModalOpen(false)
-                          }}
-                          className="flex-1 h-10 rounded-xl border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-black text-xs cursor-pointer gap-1.5"
-                        >
-                          <IconSend className="size-4" />
-                          {pendingSubmit ? "Sending..." : "Send to Bar"}
-                        </Button>
-                        <Button
-                          disabled={cart.length === 0 || pendingSubmit}
-                          onClick={async () => {
-                            setBillMode("new")
-                            handleBillSelect("new")
-                            await onSubmit("dispatch_now", { billMode: "new" })
-                            setNewBillModalOpen(false)
-                          }}
-                          className="flex-1 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-sm gap-1.5"
-                        >
-                          <IconCheck className="size-4 stroke-[3]" />
-                          {pendingSubmit ? "Dispatching..." : "Dispatch Now"}
-                        </Button>
-                      </>
-                    )}
+                  {/* Description / Note */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block placeholder:text-zinc-200">
+                      Description / Note
+                    </label>
+                    <SuggestInput
+                      value={orderNotes}
+                      onChange={setOrderNotes}
+                      suggestions={noteSuggestions}
+                    />
                   </div>
                 </div>
               </div>
             )}
 
-            {/* ── EXISTING BILL PICKER MODAL ── */}
-            {existingBillModalOpen && (
-              <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-                <div
-                  className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-                  onClick={() => setExistingBillModalOpen(false)}
-                />
-                <div className="relative w-full sm:max-w-xl bg-white text-zinc-900 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[90vh] flex flex-col z-10 overflow-hidden border border-zinc-200">
-                  {/* Header (White Background) */}
-                  <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-zinc-200 bg-white shrink-0">
-                    <div className="flex items-center gap-2.5">
-                      <div className="size-9 rounded-lg bg-orange-500 flex items-center justify-center text-white shadow-xs">
-                        <IconReceipt className="size-4" />
-                      </div>
-                      <div>
-                        <div className="text-sm font-black text-zinc-900">Select Existing Bill</div>
-                        <div className="text-[11px] text-zinc-500 font-medium">
-                          {openBills.length} open tab{openBills.length !== 1 ? "s" : ""} available
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setExistingBillModalOpen(false)}
-                      className="size-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center cursor-pointer text-zinc-600 transition-colors"
-                    >
-                      <IconX className="size-4" />
-                    </button>
-                  </div>
-
-                  {/* Scrollable Bill List (Simple White Select with Checkbox) */}
-                  <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2 bg-zinc-50/70">
-                    {openBills.length === 0 ? (
-                      <div className="text-center py-12 text-zinc-400 bg-white rounded-xl border border-dashed border-zinc-200">
-                        <IconReceipt className="size-10 mx-auto mb-2 opacity-30 text-zinc-400" />
-                        <p className="text-sm font-bold text-zinc-700">No open bills found</p>
-                        <p className="text-xs text-zinc-500 mt-1">Switch to "New Bill" to create one</p>
-                      </div>
-                    ) : (
-                      openBills.map((b, idx) => {
-                        const isSelected = selectedBillId === b._id
-                        const clientTitle =
-                          b.customerName ||
-                          (b.tableNumber ? `Table ${b.tableNumber}` : "Walk-in Guest")
-                        const desc =
-                          b.customerNote ||
-                          (b.tableNumber
-                            ? `Table ${b.tableNumber} (${b.section ?? "Floor"})`
-                            : "Walk-in / Bar Tab")
-
-                        return (
-                          <button
-                            key={b._id}
-                            type="button"
-                            onClick={() => {
-                              handleBillSelect(b._id)
-                              setExistingBillModalOpen(false)
-                            }}
-                            className={cn(
-                              "w-full flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer text-left bg-white shadow-xs",
-                              isSelected
-                                ? "border-orange-500 bg-orange-50/80 ring-1 ring-orange-500"
-                                : "border-zinc-200 hover:border-orange-300 hover:bg-orange-50/30",
-                            )}
-                          >
-                            {/* Simple Checkbox for select */}
-                            <div
-                              className={cn(
-                                "size-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors",
-                                isSelected
-                                  ? "border-orange-500 bg-orange-500 text-white"
-                                  : "border-zinc-300 bg-white",
-                              )}
-                            >
-                              {isSelected && <IconCheck className="size-3.5 stroke-[3]" />}
-                            </div>
-
-                            {/* Table or Bill Badge */}
-                            <div
-                              className={cn(
-                                "size-9 rounded-lg flex flex-col items-center justify-center shrink-0 font-black text-xs",
-                                isSelected
-                                  ? "bg-orange-500 text-white"
-                                  : "bg-zinc-100 text-zinc-700 border border-zinc-200",
-                              )}
-                            >
-                              {b.tableNumber ? (
-                                <>
-                                  <span className="text-[9px] leading-none text-zinc-500">T</span>
-                                  <span className="text-xs leading-none font-black">{b.tableNumber}</span>
-                                </>
-                              ) : (
-                                <IconReceipt className="size-4" />
-                              )}
-                            </div>
-
-                            {/* Bill Details */}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-xs font-black text-zinc-900 truncate">
-                                  {clientTitle}
-                                </span>
-                                {b.tableNumber && b.customerName ? (
-                                  <span className="text-[10px] font-bold text-zinc-500">
-                                    (T{b.tableNumber})
-                                  </span>
-                                ) : null}
-                                {idx === 0 ? (
-                                  <span className="text-[9px] font-bold bg-orange-100 text-orange-700 border border-orange-200 rounded px-1.5 py-0.2 shrink-0">
-                                    Latest
-                                  </span>
-                                ) : null}
-                              </div>
-
-                              <div className="text-[11px] text-zinc-500 truncate mt-0.5">
-                                {desc}
-                              </div>
-
-                              <div className="flex items-center gap-2 text-[10px] text-zinc-400 mt-0.5">
-                                <span className="font-mono font-medium text-zinc-500">
-                                  #{b.billNumber}
-                                </span>
-                                {b.waiterName && !isWaiter ? (
-                                  <span>· Waiter: {b.waiterName}</span>
-                                ) : null}
-                                <span>· {b.orderCount} order{b.orderCount !== 1 ? "s" : ""}</span>
-                              </div>
-                            </div>
-
-                            {/* Bill Total Amount */}
-                            <div className="text-right shrink-0">
-                              <span className="font-mono font-black text-xs text-emerald-600 block">
-                                {formatCents(b.totalCents)}
-                              </span>
-                              <span className="text-[9px] text-zinc-400 uppercase font-semibold">
-                                Total
-                              </span>
-                            </div>
-                          </button>
-                        )
-                      })
-                    )}
-                  </div>
-
-                  {/* Footer (White Background - Direct Actions) */}
-                  <div className="px-5 py-3 border-t border-zinc-200 bg-white shrink-0 flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => setExistingBillModalOpen(false)}
-                      className="h-10 px-3 rounded-xl font-bold text-xs border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 cursor-pointer"
-                    >
-                      Close
-                    </Button>
-
-                    {isWaiter ? (
-                      <Button
-                        disabled={cart.length === 0 || !selectedBillId || pendingSubmit}
-                        onClick={async () => {
-                          setBillMode("existing")
-                          await onSubmit("send", {
-                            billMode: "existing",
-                            billId: selectedBillId,
-                          })
-                          setExistingBillModalOpen(false)
-                        }}
-                        className="flex-1 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-sm gap-1.5"
-                      >
-                        <IconSend className="size-4" />
-                        {pendingSubmit ? "Sending..." : "Send to Bar / Counter"}
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          variant="outline"
-                          disabled={cart.length === 0 || !selectedBillId || pendingSubmit}
-                          onClick={async () => {
-                            setBillMode("existing")
-                            await onSubmit("send", {
-                              billMode: "existing",
-                              billId: selectedBillId,
-                            })
-                            setExistingBillModalOpen(false)
-                          }}
-                          className="flex-1 h-10 rounded-xl border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-black text-xs cursor-pointer gap-1.5"
-                        >
-                          <IconSend className="size-4" />
-                          {pendingSubmit ? "Sending..." : "Send to Bar"}
-                        </Button>
-                        <Button
-                          disabled={cart.length === 0 || !selectedBillId || pendingSubmit}
-                          onClick={async () => {
-                            setBillMode("existing")
-                            await onSubmit("dispatch_now", {
-                              billMode: "existing",
-                              billId: selectedBillId,
-                            })
-                            setExistingBillModalOpen(false)
-                          }}
-                          className="flex-1 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-sm gap-1.5"
-                        >
-                          <IconCheck className="size-4 stroke-[3]" />
-                          {pendingSubmit ? "Dispatching..." : "Dispatch Now"}
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* Bottom Bar: Back to items — sending happens inside the New Bill
-              / Existing Bill modals, each with its own Send / Dispatch buttons */}
-          <div className="pt-2 border-t border-zinc-800 shrink-0">
-            <Button
-              variant="outline"
-              onClick={() => setActiveStep("items")}
-              className="w-full h-11 rounded-xl border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-black text-xs gap-1.5 cursor-pointer"
-            >
-              <IconArrowLeft className="size-4" />
-              Back to Items
-            </Button>
+          {/* Bottom Bar: Back to items + Send/Dispatch once bill details are set */}
+          <div className="pt-2 border-t border-zinc-300 shrink-0">
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setActiveStep("items")}
+                className="h-11 px-4 rounded-xl border-zinc-300 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-black text-xs gap-1.5 cursor-pointer"
+              >
+                <IconArrowLeft className="size-4" />
+                Items
+              </Button>
+              {billMode === "new" ||
+              (billMode === "existing" && selectedBillId !== undefined) ? (
+                isWaiter ? (
+                  <Button
+                    disabled={cart.length === 0 || pendingSubmit}
+                    onClick={() =>
+                      onSubmit("send", {
+                        billMode,
+                        billId: selectedBillId,
+                      })
+                    }
+                    className="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white! font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
+                  >
+                    <IconSend className="size-4" />
+                    {pendingSubmit ? "Sending..." : "Send to Bar / Counter"}
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={cart.length === 0 || pendingSubmit}
+                    onClick={() =>
+                      onSubmit("dispatch_now", {
+                        billMode,
+                        billId: selectedBillId,
+                      })
+                    }
+                    className="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white! font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
+                  >
+                    <IconCheck className="size-4 stroke-[3]" />
+                    {pendingSubmit ? "Dispatching..." : "Dispatch Now"}
+                  </Button>
+                )
+              ) : null}
+            </div>
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// Text input with whisper-quiet autocomplete — matches render as tiny muted
+// rows under the field, only while typing. The input stays visually dominant.
+function SuggestInput({
+  value,
+  onChange,
+  placeholder,
+  suggestions,
+}: {
+  value: string
+  onChange: (v: string) => void
+  placeholder?: string
+  suggestions: string[]
+}) {
+  const [focused, setFocused] = React.useState(false)
+  const wrapRef = React.useRef<HTMLDivElement>(null)
+
+  const matches = React.useMemo(() => {
+    if (!focused) return []
+    const q = value.trim().toLowerCase()
+    if (q.length === 0) return []
+    return suggestions
+      .filter((s) => s.toLowerCase().includes(q) && s !== value)
+      .slice(0, 6)
+  }, [focused, value, suggestions])
+
+  React.useEffect(() => {
+    if (!focused) return
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setFocused(false)
+      }
+    }
+    document.addEventListener("mousedown", onDown)
+    return () => document.removeEventListener("mousedown", onDown)
+  }, [focused])
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+        placeholder={placeholder}
+        className="h-10 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-600 text-sm focus-visible:ring-emerald-500 shadow-xs"
+      />
+      {matches.length > 0 ? (
+        <div className="absolute left-0 right-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-zinc-200/80 bg-white/95 py-1 shadow-sm backdrop-blur-sm">
+          {matches.map((s) => (
+            <button
+              key={s}
+              type="button"
+              // onMouseDown so the pick lands before blur closes the list
+              onMouseDown={(e) => {
+                e.preventDefault()
+                onChange(s)
+                setFocused(false)
+              }}
+              className="block w-full cursor-pointer truncate px-3 py-1 text-left text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-50 hover:text-zinc-700"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }

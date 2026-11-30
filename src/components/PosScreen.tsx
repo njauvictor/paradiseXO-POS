@@ -143,18 +143,18 @@ export function PosScreen({
   const isExpiringSoon = unlocked && secondsLeft <= WARNING_THRESHOLD_S;
 
   return (
-    <div className="dark flex min-h-dvh w-full flex-col bg-zinc-950 text-zinc-100 select-none antialiased">
+    <div className="flex min-h-dvh w-full flex-col bg-zinc-50 text-zinc-900 select-none antialiased">
       {/* Persistent POS Top Bar */}
-      <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-900/90 text-zinc-100 backdrop-blur-xl shadow-lg px-4 sm:px-6">
+      <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-zinc-300 bg-white text-zinc-900 shadow-lg px-4 sm:px-6">
         {/* Left: Station Title */}
         <div className="flex items-center gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-extrabold tracking-tight text-zinc-100 sm:text-lg">
+              <h1 className="text-base font-extrabold tracking-tight text-zinc-900 sm:text-lg">
                 {title}
               </h1>
             </div>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-zinc-600">
               {unlocked ? "Terminal Active" : "Terminal Locked"}
             </p>
           </div>
@@ -177,7 +177,7 @@ export function PosScreen({
               className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors ${
                 isExpiringSoon
                   ? "animate-pulse border-destructive/50 bg-destructive/20 text-destructive"
-                  : "border-zinc-800 bg-zinc-800/80 text-zinc-300"
+                  : "border-zinc-300 bg-zinc-100/80 text-zinc-700"
               }`}
               title="Auto-lock timer"
             >
@@ -186,12 +186,12 @@ export function PosScreen({
             </div>
 
             {/* Active Operator Chip */}
-            <div className="hidden items-center gap-2.5 rounded-full border border-zinc-800 bg-zinc-800/70 py-1 pl-1 pr-3 text-xs shadow-xs md:flex">
+            <div className="hidden items-center gap-2.5 rounded-full border border-zinc-300 bg-zinc-100/70 py-1 pl-1 pr-3 text-xs shadow-xs md:flex">
               {operator.photoUrl ? (
                 <img
                   src={operator.photoUrl}
                   alt={operator.displayName}
-                  className="size-9 rounded-full border border-zinc-700 object-cover"
+                  className="size-9 rounded-full border border-zinc-300 object-cover"
                 />
               ) : (
                 <span className="flex size-9 items-center justify-center rounded-full bg-primary/15 text-sm font-black text-primary">
@@ -200,7 +200,7 @@ export function PosScreen({
               )}
               <Link
                 to={shiftPath}
-                className="text-base font-extrabold tracking-tight text-zinc-100 underline-offset-2 hover:text-primary hover:underline"
+                className="text-base font-extrabold tracking-tight text-zinc-900 underline-offset-2 hover:text-primary hover:underline"
               >
                 {operator.displayName}
               </Link>
@@ -222,8 +222,8 @@ export function PosScreen({
             </Button>
           </div>
         ) : (
-          <Badge variant="outline" className="gap-1.5 border-zinc-700 bg-zinc-800/80 py-1 text-xs text-zinc-300">
-            <span className="size-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]" />
+          <Badge variant="outline" className="gap-1.5 border-zinc-300 bg-zinc-100/80 py-1 text-xs text-zinc-700">
+            <span className="size-2 rounded-full bg-amber-400" />
             Awaiting PIN
           </Badge>
         )}
@@ -231,14 +231,14 @@ export function PosScreen({
 
       {/* Main Area: Background image for Login POS screen, pure Black screen for inside */}
       {unlocked ? (
-        <main className="flex flex-1 flex-col bg-black text-zinc-100 min-h-0">
+        <main className="flex flex-1 flex-col bg-zinc-50 text-zinc-900 min-h-0">
           <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col p-3 sm:p-5 min-h-0">
             {children ?? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/80 p-8 text-center shadow-lg">
-                <p className="text-base font-bold text-zinc-100">
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-zinc-300 bg-white/80 p-8 text-center shadow-lg">
+                <p className="text-base font-bold text-zinc-900">
                   {title} Workspace Ready
                 </p>
-                <p className="mt-1 text-sm text-zinc-400">
+                <p className="mt-1 text-sm text-zinc-600">
                   No modules mounted yet.
                 </p>
               </div>

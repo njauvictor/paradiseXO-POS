@@ -42,7 +42,7 @@ const METHOD_BADGE: Record<string, string> = {
   cash: "border-transparent bg-emerald-600 text-white",
   card: "border-transparent bg-sky-600 text-white",
   mobile: "border-transparent bg-violet-600 text-white",
-  other: "border-transparent bg-zinc-500 text-white",
+  other: "border-transparent bg-zinc-400 text-white",
 }
 
 const METHOD_LABEL: Record<string, string> = {

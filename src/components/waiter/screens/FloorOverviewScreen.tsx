@@ -1,276 +1,157 @@
 import * as React from "react"
+import { useQuery } from "convex/react"
 import {
   IconArmchair,
-  IconClock,
-  IconFlame,
   IconSearch,
-  IconUser,
 } from "@tabler/icons-react"
-import type { PosTable } from "#/components/pos/posShared"
-import { TableCard } from "../components/TableCard"
+import { api } from "../../../../convex/_generated/api"
+import type { Id } from "../../../../convex/_generated/dataModel"
+import type {
+  PosBill,
+  PosPendingBill,
+} from "#/components/pos/posShared"
+import { PosBillCard } from "#/components/pos/PosBillCard"
+import { BillSettleDialog } from "#/components/pos/SettleBill/BillSettleDialog"
 import { Input } from "@/components/ui/input"
-import { cn } from "#/lib/utils"
 
 interface FloorOverviewScreenProps {
-  tables: PosTable[]
-  onOpenOrder: (orderId: string) => void
-  onNewOrder: (tableId?: string) => void
+  bills: PosBill[]
+  sessionToken?: string
+  onOpenOrder: (orderId: Id<"orders">) => void
+  onNewOrderToBill: (billId: Id<"bills">) => void
 }
 
+// Table lookup — type a table number and matching bill cards appear
+// directly, same cards as the Bills screen.
 export function FloorOverviewScreen({
-  tables,
+  bills,
+  sessionToken,
   onOpenOrder,
-  onNewOrder,
+  onNewOrderToBill,
 }: FloorOverviewScreenProps) {
   const [search, setSearch] = React.useState("")
-  const [selectedSection, setSelectedSection] = React.useState<string>("all")
-  const [statusFilter, setStatusFilter] = React.useState<string>("all")
+  const [expandedBillId, setExpandedBillId] =
+    React.useState<Id<"bills"> | null>(null)
+  const [payingBill, setPayingBill] = React.useState<{
+    bill: PosBill
+    pendingCents: number
+  } | null>(null)
 
-  // Extract sections with counts
-  const sectionStats = React.useMemo(() => {
+  const pending = useQuery(
+    api.sales.pendingBillPayments,
+    sessionToken !== undefined ? { sessionToken } : "skip",
+  ) as PosPendingBill[] | undefined
+  const pendingByBill = React.useMemo(() => {
     const map = new Map<string, number>()
-    for (const t of tables) {
-      map.set(t.section, (map.get(t.section) ?? 0) + 1)
-    }
-    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b))
-  }, [tables])
+    for (const p of pending ?? []) map.set(p.billId, p.pendingCents)
+    return map
+  }, [pending])
 
-  // Status metrics
-  const metrics = React.useMemo(() => {
-    let empty = 0
-    let occupied = 0
-    let attention = 0
-    let served = 0
-    let reserved = 0
-    for (const t of tables) {
-      if (t.status === "empty") empty++
-      else if (t.status === "occupied") occupied++
-      else if (t.status === "attention") attention++
-      else if (t.status === "served") served++
-      else reserved++
-    }
-    return { empty, occupied, attention, served, reserved, total: tables.length }
-  }, [tables])
+  const q = search.trim().toLowerCase()
 
-  // Filter tables
-  const filteredTables = React.useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return tables.filter((t) => {
-      const matchSearch =
-        q === "" ||
-        t.tableNumber.toLowerCase().includes(q) ||
-        (t.name ?? "").toLowerCase().includes(q) ||
-        (t.customerName ?? "").toLowerCase().includes(q) ||
-        t.section.toLowerCase().includes(q)
-
-      const matchSection =
-        selectedSection === "all" || t.section === selectedSection
-
-      const matchStatus =
-        statusFilter === "all" || t.status === statusFilter
-
-      return matchSearch && matchSection && matchStatus
-    })
-  }, [tables, search, selectedSection, statusFilter])
-
-  // Group by sections for display
-  const groupedSections = React.useMemo(() => {
-    const map = new Map<string, PosTable[]>()
-    for (const t of filteredTables) {
-      const list = map.get(t.section) ?? []
-      list.push(t)
-      map.set(t.section, list)
-    }
-    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b))
-  }, [filteredTables])
-
-  const handleTableSelect = (table: PosTable) => {
-    if (table.currentOrderId) {
-      onOpenOrder(table.currentOrderId)
-    } else {
-      onNewOrder(table._id)
-    }
-  }
+  // Bills matching the table search — exact table-number hits first,
+  // then partial matches on table number / customer / section.
+  const matches = React.useMemo(() => {
+    if (q === "") return []
+    const scored = bills
+      .map((b) => {
+        const tn = (b.tableNumber ?? "").toLowerCase()
+        const cn = (b.customerName ?? "").toLowerCase()
+        const sec = (b.section ?? "").toLowerCase()
+        let score = -1
+        if (tn === q) score = 0
+        else if (tn.startsWith(q)) score = 1
+        else if (tn.includes(q)) score = 2
+        else if (cn.includes(q) || sec.includes(q)) score = 3
+        return { bill: b, score }
+      })
+      .filter((x) => x.score >= 0)
+    scored.sort(
+      (a, b) =>
+        a.score - b.score || b.bill._creationTime - a.bill._creationTime,
+    )
+    return scored.map((x) => x.bill)
+  }, [bills, q])
+  const openMatches = matches.filter((b) => b.status === "open")
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5">
-      {/* Top Stat Boxes - Modern POS Touch Tiles */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === "empty" ? "all" : "empty")}
-          className={cn(
-            "flex items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all cursor-pointer active:scale-95 shadow-xs",
-            statusFilter === "empty"
-              ? "border-emerald-500 bg-emerald-500/20 text-emerald-950 dark:text-emerald-100 ring-2 ring-emerald-500/30"
-              : "border-emerald-500/30 bg-emerald-500/10 hover:border-emerald-500/60",
-          )}
-        >
-          <div className="flex size-10 items-center justify-center rounded-xl bg-emerald-500 text-white font-black shadow-sm">
-            <IconArmchair className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xl font-black tabular-nums text-foreground">
-              {metrics.empty}
-            </div>
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-              Available Free
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === "occupied" ? "all" : "occupied")}
-          className={cn(
-            "flex items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all cursor-pointer active:scale-95 shadow-xs",
-            statusFilter === "occupied"
-              ? "border-blue-500 bg-blue-500/20 text-blue-950 dark:text-blue-100 ring-2 ring-blue-500/30"
-              : "border-blue-500/30 bg-blue-500/10 hover:border-blue-500/60",
-          )}
-        >
-          <div className="flex size-10 items-center justify-center rounded-xl bg-blue-500 text-white font-black shadow-sm">
-            <IconUser className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xl font-black tabular-nums text-foreground">
-              {metrics.occupied}
-            </div>
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-              Occupied Tables
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === "attention" ? "all" : "attention")}
-          className={cn(
-            "flex items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all cursor-pointer active:scale-95 shadow-xs",
-            statusFilter === "attention"
-              ? "border-rose-500 bg-rose-500/20 text-rose-950 dark:text-rose-100 ring-2 ring-rose-500/30"
-              : "border-rose-500/30 bg-rose-500/10 hover:border-rose-500/60",
-          )}
-        >
-          <div className="flex size-10 items-center justify-center rounded-xl bg-rose-500 text-white font-black shadow-sm">
-            <IconFlame className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xl font-black tabular-nums text-foreground">
-              {metrics.attention}
-            </div>
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-400">
-              Needs Attention
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === "served" ? "all" : "served")}
-          className={cn(
-            "flex items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all cursor-pointer active:scale-95 shadow-xs",
-            statusFilter === "served"
-              ? "border-amber-500 bg-amber-500/20 text-amber-950 dark:text-amber-100 ring-2 ring-amber-500/30"
-              : "border-amber-500/30 bg-amber-500/10 hover:border-amber-500/60",
-          )}
-        >
-          <div className="flex size-10 items-center justify-center rounded-xl bg-amber-500 text-white font-black shadow-sm">
-            <IconClock className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xl font-black tabular-nums text-foreground">
-              {metrics.served}
-            </div>
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-              Served / Bill Ready
-            </div>
-          </div>
-        </button>
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      {/* Table search */}
+      <div className="relative">
+        <IconSearch className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-zinc-500" />
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setSearch("")
+          }}
+          placeholder="Search table number…"
+          autoFocus
+          className="h-14 rounded-2xl border-zinc-300 bg-white pl-12 pr-4 text-lg font-bold text-zinc-900 placeholder:text-zinc-500 shadow-sm"
+        />
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border bg-card p-3 shadow-2xs">
-        <div className="relative w-full sm:w-72">
-          <IconSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search table #, customer, section..."
-            className="pl-9 rounded-xl font-semibold text-xs"
-          />
-        </div>
-
-        {/* Section Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0">
-          <button
-            type="button"
-            onClick={() => setSelectedSection("all")}
-            className={cn(
-              "rounded-xl px-3 py-1.5 text-xs font-black transition-all cursor-pointer whitespace-nowrap",
-              selectedSection === "all"
-                ? "bg-secondary text-secondary-foreground shadow-2xs"
-                : "bg-muted/60 text-muted-foreground hover:text-foreground",
-            )}
-          >
-            All Sections ({tables.length})
-          </button>
-          {sectionStats.map(([sec, count]) => (
-            <button
-              key={sec}
-              type="button"
-              onClick={() => setSelectedSection(sec)}
-              className={cn(
-                "rounded-xl px-3 py-1.5 text-xs font-black transition-all cursor-pointer whitespace-nowrap",
-                selectedSection === sec
-                  ? "bg-secondary text-secondary-foreground shadow-2xs"
-                  : "bg-muted/60 text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {sec} ({count})
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Main Floor Grid: Grouped by section */}
-      <div className="min-h-0 flex-1 overflow-y-auto space-y-6 pr-1">
-        {groupedSections.length === 0 ? (
-          <div className="flex flex-col items-center justify-center p-12 text-center rounded-2xl border border-dashed bg-card/50">
-            <IconArmchair className="size-12 text-muted-foreground/40 mb-3" />
-            <p className="text-base font-black text-foreground">No tables found</p>
-            <p className="text-xs text-muted-foreground mt-1 max-w-xs">
-              No tables match your current filter. Try resetting search or create a new table.
+      {/* Results — bill cards directly */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {q === "" ? (
+          <div className="flex h-full flex-col items-center justify-center p-12 text-center">
+            <div className="mb-3 flex size-14 items-center justify-center rounded-2xl bg-emerald-500/10">
+              <IconArmchair className="size-7 text-emerald-600" />
+            </div>
+            <p className="text-base font-black text-zinc-800">
+              Find a table
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-zinc-500">
+              Type a table number above to see its bills.
+            </p>
+          </div>
+        ) : matches.length === 0 ? (
+          <div className="flex flex-col items-center justify-center p-12 text-center">
+            <IconSearch className="mb-2 size-10 text-zinc-400" />
+            <p className="text-sm font-black text-zinc-700">
+              No bills for "{search}"
             </p>
           </div>
         ) : (
-          groupedSections.map(([sectionName, sectionTables]) => (
-            <div key={sectionName} className="space-y-2.5">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-muted-foreground">
-                  <IconArmchair className="size-4 text-primary" />
-                  <span>{sectionName}</span>
-                  <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold">
-                    {sectionTables.length} tables
-                  </span>
-                </h3>
-              </div>
-
-              {/* Clickable Tables Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-                {sectionTables.map((table) => (
-                  <TableCard
-                    key={table._id}
-                    table={table}
-                    onSelect={handleTableSelect}
-                    onNewOrder={() => onNewOrder(table._id)}
-                  />
-                ))}
-              </div>
-            </div>
-          ))
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {matches.map((bill) => (
+              <PosBillCard
+                key={bill._id}
+                bill={bill}
+                sessionToken={sessionToken}
+                expanded={expandedBillId === bill._id}
+                onToggle={() =>
+                  setExpandedBillId((cur) =>
+                    cur === bill._id ? null : bill._id,
+                  )
+                }
+                pendingCents={pendingByBill.get(bill._id) ?? 0}
+                allBills={openMatches}
+                onOpenOrder={onOpenOrder}
+                onNewOrderToBill={onNewOrderToBill}
+                onRequestPayment={() =>
+                  setPayingBill({
+                    bill,
+                    pendingCents: pendingByBill.get(bill._id) ?? 0,
+                  })
+                }
+              />
+            ))}
+          </div>
         )}
       </div>
+
+      {/* Bill Settlement Dialog */}
+      <BillSettleDialog
+        bill={payingBill?.bill ?? null}
+        pendingCents={payingBill?.pendingCents ?? 0}
+        sessionToken={sessionToken}
+        canSettleDirectly={false}
+        open={payingBill !== null}
+        onOpenChange={(o) => {
+          if (!o) setPayingBill(null)
+        }}
+      />
     </div>
   )
 }

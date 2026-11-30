@@ -403,6 +403,220 @@ export const myShifts = query({
   },
 });
 
+// Live register for a shift — everything that flowed through it: orders,
+// bills, payments by method, sales, expenses, wastage and unresolved items.
+// Defaults to the actor's open shift (or most recent closed one).
+export const shiftSummary = query({
+  args: {
+    sessionToken: v.optional(v.string()),
+    shiftId: v.optional(v.id("shifts")),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({
+      shiftId: v.id("shifts"),
+      staffName: v.string(),
+      station: v.string(),
+      status: v.string(),
+      startedAt: v.optional(v.number()),
+      endedAt: v.optional(v.number()),
+      openingFloatCents: v.optional(v.number()),
+      orders: v.object({
+        total: v.number(),
+        valueCents: v.number(),
+        open: v.number(),
+        sent: v.number(),
+        dispatched: v.number(),
+        closed: v.number(),
+        cancelled: v.number(),
+        returnedCents: v.number(),
+      }),
+      bills: v.object({
+        opened: v.number(),
+        open: v.number(),
+        closed: v.number(),
+      }),
+      payments: v.object({
+        completedCount: v.number(),
+        completedCents: v.number(),
+        pendingCount: v.number(),
+        pendingCents: v.number(),
+        cashCents: v.number(),
+        cardCents: v.number(),
+        mobileCents: v.number(),
+        otherCents: v.number(),
+        tipsCents: v.number(),
+        refundedCents: v.number(),
+      }),
+      sales: v.object({ count: v.number(), totalCents: v.number() }),
+      expenses: v.object({ count: v.number(), totalCents: v.number() }),
+      wastage: v.object({ count: v.number(), units: v.number() }),
+      expectedCashCents: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    const privileged = [
+      "supervisor",
+      "manager",
+      "accountant",
+      "admin",
+      "super-admin",
+    ].includes(actor.staff.role);
+
+    let shift: Doc<"shifts"> | null = null;
+    if (args.shiftId !== undefined) {
+      shift = await ctx.db.get("shifts", args.shiftId);
+      if (shift === null) return null;
+      if (!privileged && shift.staffId !== actor.staff._id) return null;
+    } else {
+      shift = await getOpenShift(ctx, actor.staff._id);
+      if (shift === null) {
+        const recent = await ctx.db
+          .query("shifts")
+          .withIndex("by_staff", (q) => q.eq("staffId", actor.staff._id))
+          .order("desc")
+          .first();
+        shift = recent;
+      }
+    }
+    if (shift === null) return null;
+    const sid = shift._id;
+
+    // Orders on this shift.
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_shift", (q) => q.eq("shiftId", sid))
+      .collect();
+    const orderStats = {
+      total: orders.length,
+      valueCents: orders.reduce((s, o) => s + o.totalCents, 0),
+      open: 0,
+      sent: 0,
+      dispatched: 0,
+      closed: 0,
+      cancelled: 0,
+      returnedCents: orders.reduce((s, o) => s + (o.returnedCents ?? 0), 0),
+    };
+    for (const o of orders) {
+      if (o.status === "open") orderStats.open++;
+      else if (o.status === "sent") orderStats.sent++;
+      else if (o.status === "dispatched") orderStats.dispatched++;
+      else if (o.status === "closed") orderStats.closed++;
+      else if (o.status === "cancelled") orderStats.cancelled++;
+    }
+
+    // Bills opened on this shift.
+    const bills = await ctx.db
+      .query("bills")
+      .withIndex("by_shift", (q) => q.eq("shiftId", sid))
+      .collect();
+    const billStats = {
+      opened: bills.length,
+      open: bills.filter((b) => b.status === "open").length,
+      closed: bills.filter((b) => b.status === "closed").length,
+    };
+
+    // Payments stamped with this shift — by method and status.
+    const payments = await ctx.db
+      .query("payments")
+      .withIndex("by_shift", (q) => q.eq("shiftId", sid))
+      .collect();
+    const payStats = {
+      completedCount: 0,
+      completedCents: 0,
+      pendingCount: 0,
+      pendingCents: 0,
+      cashCents: 0,
+      cardCents: 0,
+      mobileCents: 0,
+      otherCents: 0,
+      tipsCents: 0,
+      refundedCents: 0,
+    };
+    let cashIn = 0;
+    for (const p of payments) {
+      if (p.status === "completed") {
+        payStats.completedCount++;
+        payStats.completedCents += p.amountCents;
+        payStats.tipsCents += p.tipCents ?? 0;
+        if (p.method === "cash") {
+          payStats.cashCents += p.amountCents;
+          cashIn += p.amountCents + (p.tipCents ?? 0);
+        } else if (p.method === "card") payStats.cardCents += p.amountCents;
+        else if (p.method === "mobile") payStats.mobileCents += p.amountCents;
+        else payStats.otherCents += p.amountCents;
+      } else if (p.status === "pending") {
+        payStats.pendingCount++;
+        payStats.pendingCents += p.amountCents;
+      } else if (p.status === "refunded") {
+        payStats.refundedCents += p.amountCents;
+        if (p.method === "cash") cashIn -= p.amountCents;
+      }
+    }
+
+    // Sales formed on this shift.
+    const sales = await ctx.db
+      .query("sales")
+      .withIndex("by_shift", (q) => q.eq("shiftId", sid))
+      .collect();
+    const saleStats = {
+      count: sales.length,
+      totalCents: sales
+        .filter((s) => s.status === "completed")
+        .reduce((sum, s) => sum + s.totalCents, 0),
+    };
+
+    // Cash expenses paid out of this shift.
+    const expenses = await ctx.db
+      .query("expenses")
+      .withIndex("by_shift", (q) => q.eq("shiftId", sid))
+      .collect();
+    const expenseStats = {
+      count: expenses.length,
+      totalCents: expenses.reduce((s, e) => s + e.amountCents, 0),
+    };
+    const cashOut = expenses
+      .filter((e) => e.spentByStaffId === shift.staffId)
+      .reduce((s, e) => s + e.amountCents, 0);
+
+    // Wastage written off during this shift.
+    const movements = await ctx.db
+      .query("stockMovements")
+      .withIndex("by_shift", (q) => q.eq("shiftId", sid))
+      .collect();
+    const wasteStats = {
+      count: 0,
+      units: 0,
+    };
+    for (const m of movements) {
+      if (m.type === "waste") {
+        wasteStats.count++;
+        wasteStats.units += Math.abs(m.quantity);
+      }
+    }
+
+    const staff = await ctx.db.get("staffAccounts", shift.staffId);
+    return {
+      shiftId: sid,
+      staffName: staff?.displayName ?? staff?.username ?? "?",
+      station: shift.station,
+      status: shift.status,
+      startedAt: shift.startedAt,
+      endedAt: shift.endedAt,
+      openingFloatCents: shift.openingFloatCents,
+      orders: orderStats,
+      bills: billStats,
+      payments: payStats,
+      sales: saleStats,
+      expenses: expenseStats,
+      wastage: wasteStats,
+      expectedCashCents:
+        (shift.openingFloatCents ?? 0) + cashIn - cashOut,
+    };
+  },
+});
+
 export const listShifts = query({
   args: {
     sessionToken: v.optional(v.string()),

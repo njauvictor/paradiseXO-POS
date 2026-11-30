@@ -57,7 +57,7 @@ export function CardPaymentPanel({
         <div>
           <label className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
             Cardholder Name{" "}
-            <span className="normal-case font-bold text-zinc-400">
+            <span className="normal-case font-bold text-zinc-600">
               (optional)
             </span>
           </label>
@@ -71,7 +71,7 @@ export function CardPaymentPanel({
         <div>
           <label className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
             POS Auth Code{" "}
-            <span className="normal-case font-bold text-zinc-400">
+            <span className="normal-case font-bold text-zinc-600">
               (optional)
             </span>
           </label>

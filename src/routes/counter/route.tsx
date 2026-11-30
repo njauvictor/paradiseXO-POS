@@ -1,4 +1,5 @@
-import { Outlet, createFileRoute } from "@tanstack/react-router"
+import * as React from "react"
+import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router"
 import { PosShell } from "#/components/pos/PosShell"
 import { api } from "../../../convex/_generated/api"
 import { convex } from "#/lib/convexClient"
@@ -29,6 +30,18 @@ export const Route = createFileRoute("/counter")({
 })
 
 function RouteComponent() {
+  const { pathname } = useLocation()
+
+  // Remember the last counter screen so a fresh PIN login lands back on it.
+  React.useEffect(() => {
+    if (pathname === "/counter" || pathname === "/counter/") return
+    try {
+      window.localStorage.setItem("pos:last-path:counter", pathname)
+    } catch {
+      // Storage unavailable
+    }
+  }, [pathname])
+
   return (
     <PosShell station="counter">
       <Outlet />

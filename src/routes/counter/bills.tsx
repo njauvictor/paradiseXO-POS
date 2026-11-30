@@ -6,13 +6,17 @@ import { IconReceipt, IconSearch } from "@tabler/icons-react"
 import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import type { PosBill, PosPendingBill } from "#/components/pos/posShared"
-import { useSessionToken } from "#/components/pos/posShared"
+import {
+  clearPosOrderDraft,
+  useSessionToken,
+} from "#/components/pos/posShared"
 import { getPosOperator } from "#/lib/posOperator"
 import { PosBillCard } from "#/components/pos/PosBillCard"
 import { BillSettleDialog } from "#/components/pos/SettleBill/BillSettleDialog"
 import {
   BillFilterBar,
   billMatchesFilters,
+  DEFAULT_BILL_FILTERS,
   useBillFilters,
 } from "#/components/pos/BillFilters"
 import { Input } from "@/components/ui/input"
@@ -90,33 +94,33 @@ function RouteComponent() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* Search + Filters Header */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <IconSearch className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search all club bills by #, customer, table, waiter…"
-              className="pl-10 h-10 rounded-xl bg-zinc-900 border-zinc-800 text-zinc-100 placeholder:text-zinc-500 font-medium text-xs"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-3 py-1 text-xs font-black text-amber-400">
-              <span className="size-1.5 animate-pulse rounded-full bg-amber-400" />
-              {filteredBills.length} of {(bills ?? []).length} Bill
-              {(bills ?? []).length === 1 ? "" : "s"}
-            </span>
-          </div>
+      {/* Search + Filters — single row */}
+      <div className="flex items-start gap-2 overflow-x-auto pb-1">
+        <div className="relative w-44 shrink-0 sm:w-56">
+          <IconSearch className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-600" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search bills…"
+            className="h-9 rounded-lg bg-white border-zinc-300 pl-9 pr-3 text-zinc-900 placeholder:text-zinc-500 font-medium text-[11px]"
+          />
         </div>
 
         <BillFilterBar
           filters={filters}
           onChange={update}
           showScope
+          collapsible
+          onClear={() => {
+            update(DEFAULT_BILL_FILTERS)
+            setSearch("")
+          }}
         />
+
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-3 py-1 text-xs font-black text-amber-700">
+          <span className="size-1.5 animate-pulse rounded-full bg-amber-400" />
+          {filteredBills.length}
+        </span>
       </div>
 
       {/* Bills Cards Grid */}
@@ -126,9 +130,9 @@ function RouteComponent() {
             Loading bills…
           </div>
         ) : filteredBills.length === 0 ? (
-          <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 p-8 text-center">
+          <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 p-8 text-center">
             <IconReceipt className="size-12 text-zinc-600 mb-2" />
-            <p className="text-sm font-bold text-zinc-300">
+            <p className="text-sm font-bold text-zinc-700">
               {filtersActive ? "No bills match your filters" : "No bills found"}
             </p>
             <p className="text-xs text-zinc-500 mt-1 max-w-xs">
@@ -136,7 +140,7 @@ function RouteComponent() {
             </p>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {filteredBills.map((bill) => (
               <PosBillCard
                 key={bill._id}
@@ -153,9 +157,10 @@ function RouteComponent() {
                   navigate({ to: "/counter/orders" })
                 }}
                 onNewOrderToBill={(billId) => {
+                  clearPosOrderDraft("counter")
                   navigate({
                     to: "/counter/order",
-                    search: { billId } as never,
+                    search: { billId, nonce: Date.now() } as never,
                   })
                 }}
                 onRequestPayment={() => {

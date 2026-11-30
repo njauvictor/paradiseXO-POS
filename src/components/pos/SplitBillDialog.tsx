@@ -187,23 +187,23 @@ export function SplitBillDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-zinc-950 border-zinc-800 text-zinc-100">
-        <DialogHeader className="p-4 sm:p-5 border-b-2 border-sky-500/40 bg-gradient-to-r from-sky-950/60 to-zinc-900">
-          <div className="flex items-center gap-2 text-sky-400 text-xs font-black uppercase tracking-widest">
+      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-zinc-50 border-zinc-300 text-zinc-900">
+        <DialogHeader className="p-4 sm:p-5 border-b-2 border-sky-500/40 bg-white">
+          <div className="flex items-center gap-2 text-sky-700 text-xs font-black uppercase tracking-widest">
             <IconScissors className="size-4" />
             <span>Split Bill</span>
           </div>
-          <DialogTitle className="text-lg sm:text-xl font-black text-zinc-100 tracking-tight">
+          <DialogTitle className="text-lg sm:text-xl font-black text-zinc-900 tracking-tight">
             {sourceBill ? (
               <span>
                 {sourceBill.customerName ?? `Table ${sourceBill.tableNumber ?? "Tab"}`}{" "}
-                <span className="font-mono text-sky-400">({sourceBill.billNumber})</span>
+                <span className="font-mono text-sky-700">({sourceBill.billNumber})</span>
               </span>
             ) : (
               "Select a Bill to Split"
             )}
           </DialogTitle>
-          <DialogDescription className="text-xs text-zinc-400">
+          <DialogDescription className="text-xs text-zinc-600">
             Tick orders or individual items to move into a new bill.
           </DialogDescription>
         </DialogHeader>
@@ -212,11 +212,11 @@ export function SplitBillDialog({
           {/* Bill Picker if none preselected */}
           {!initialBill && allBills && allBills.length > 0 ? (
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold text-zinc-300">Source Bill</Label>
+              <Label className="text-xs font-bold text-zinc-700">Source Bill</Label>
               <select
                 value={selectedBillId ?? ""}
                 onChange={(e) => setSelectedBillId(e.target.value as Id<"bills">)}
-                className="w-full h-10 rounded-xl bg-zinc-900 border-2 border-sky-500/50 px-3 text-xs font-bold text-zinc-100 focus:border-sky-400 outline-none"
+                className="w-full h-10 rounded-xl bg-white border-2 border-sky-500/50 px-3 text-xs font-bold text-zinc-900 focus:border-sky-400 outline-none"
               >
                 <option value="" disabled>
                   Choose bill to split…
@@ -233,32 +233,32 @@ export function SplitBillDialog({
           {/* New Bill Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-sky-950/30 border-2 border-sky-500/40">
             <div>
-              <Label className="text-xs font-bold text-sky-300 mb-1 block">
+              <Label className="text-xs font-bold text-sky-700 mb-1 block">
                 New Bill 2 Name / Label
               </Label>
               <Input
                 value={newCustomerName}
                 onChange={(e) => setNewCustomerName(e.target.value)}
                 placeholder="e.g. Table 4 (Split 2)"
-                className="h-9 rounded-xl bg-zinc-900 border-zinc-700 text-xs font-bold text-zinc-100 focus:border-sky-400"
+                className="h-9 rounded-xl bg-white border-zinc-300 text-xs font-bold text-zinc-900 focus:border-sky-400"
               />
             </div>
             <div>
-              <Label className="text-xs font-bold text-sky-300 mb-1 block">
+              <Label className="text-xs font-bold text-sky-700 mb-1 block">
                 Table # (optional)
               </Label>
               <Input
                 value={newTableNumber}
                 onChange={(e) => setNewTableNumber(e.target.value)}
                 placeholder="e.g. 4"
-                className="h-9 rounded-xl bg-zinc-900 border-zinc-700 text-xs font-bold text-zinc-100 focus:border-sky-400"
+                className="h-9 rounded-xl bg-white border-zinc-300 text-xs font-bold text-zinc-900 focus:border-sky-400"
               />
             </div>
           </div>
 
           {/* Explanation */}
           <div className="space-y-1.5">
-            <Label className="text-xs font-bold text-zinc-300">
+            <Label className="text-xs font-bold text-zinc-700">
               Reason / Explanation <span className="text-zinc-500 font-medium">(optional)</span>
             </Label>
             <Textarea
@@ -266,17 +266,17 @@ export function SplitBillDialog({
               onChange={(e) => setExplanation(e.target.value)}
               placeholder="e.g. Guest paying separately, wrong item on this bill…"
               rows={2}
-              className="rounded-xl bg-zinc-900 border-zinc-700 text-xs font-medium text-zinc-100 placeholder:text-zinc-600 focus:border-sky-400 resize-none"
+              className="rounded-xl bg-white border-zinc-300 text-xs font-medium text-zinc-900 placeholder:text-zinc-600 focus:border-sky-400 resize-none"
             />
           </div>
 
           {/* Orders & Items Selection */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-black uppercase tracking-wider text-zinc-300">
+              <Label className="text-xs font-black uppercase tracking-wider text-zinc-700">
                 Move to Bill 2
               </Label>
-              <span className="text-[11px] font-black text-sky-400 bg-sky-500/15 border border-sky-500/40 rounded-full px-2 py-0.5">
+              <span className="text-[11px] font-black text-sky-700 bg-sky-500/15 border border-sky-500/40 rounded-full px-2 py-0.5">
                 {selectedOrderIds.size} order(s) · {totalItemsSplitCount} item(s)
               </span>
             </div>
@@ -284,7 +284,7 @@ export function SplitBillDialog({
             {billDetails === undefined ? (
               <div className="p-8 text-center text-xs text-zinc-500">Loading bill orders…</div>
             ) : activeOrders.length === 0 ? (
-              <div className="p-8 text-center text-xs text-zinc-500 rounded-xl border-2 border-dashed border-zinc-800">
+              <div className="p-8 text-center text-xs text-zinc-500 rounded-xl border-2 border-dashed border-zinc-300">
                 No active orders found in this bill to split.
               </div>
             ) : (
@@ -299,8 +299,8 @@ export function SplitBillDialog({
                       className={cn(
                         "rounded-2xl border-2 transition-all overflow-hidden",
                         isOrderSelected
-                          ? "border-sky-400 bg-sky-500/15 shadow-[0_0_0_1px_rgba(56,189,248,0.4)]"
-                          : "border-zinc-800 bg-zinc-900/60 hover:border-zinc-600",
+                          ? "border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/60"
+                          : "border-zinc-300 bg-white hover:border-zinc-400",
                       )}
                     >
                       {/* Order Row Header */}
@@ -313,7 +313,7 @@ export function SplitBillDialog({
                               "size-6 rounded-lg border-2 flex items-center justify-center transition-colors cursor-pointer shrink-0",
                               isOrderSelected
                                 ? "bg-sky-500 border-sky-300 text-white"
-                                : "border-zinc-600 bg-zinc-800 hover:border-sky-400",
+                                : "border-zinc-400 bg-zinc-100 hover:border-sky-400",
                             )}
                           >
                             {isOrderSelected ? <IconCheck className="size-4 stroke-[3]" /> : null}
@@ -321,12 +321,12 @@ export function SplitBillDialog({
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                              <span className="font-mono text-xs font-black text-zinc-100">
+                              <span className="font-mono text-xs font-black text-zinc-900">
                                 {order.orderNumber}
                               </span>
                               <Badge
                                 variant="outline"
-                                className="text-[9px] font-black uppercase text-zinc-400 py-0"
+                                className="text-[9px] font-black uppercase text-zinc-600 py-0"
                               >
                                 {order.status}
                               </Badge>
@@ -334,14 +334,14 @@ export function SplitBillDialog({
                                 by {order.waiterName}
                               </span>
                             </div>
-                            <span className="text-[11px] text-zinc-400 font-bold">
+                            <span className="text-[11px] text-zinc-600 font-bold">
                               {order.items.length} item(s)
                             </span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-3 shrink-0">
-                          <span className="font-mono text-sm font-black tabular-nums text-white">
+                          <span className="font-mono text-sm font-black tabular-nums text-zinc-900">
                             {formatCents(order.totalCents)}
                           </span>
 
@@ -349,7 +349,7 @@ export function SplitBillDialog({
                             <button
                               type="button"
                               onClick={() => toggleExpand(order._id)}
-                              className="size-7 rounded-lg bg-zinc-800 hover:bg-sky-600 border border-zinc-700 hover:border-sky-400 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                              className="size-7 rounded-lg bg-zinc-100 hover:bg-sky-600 border border-zinc-300 hover:border-sky-400 text-zinc-600 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                               title="Split individual items"
                             >
                               {isExpanded ? (
@@ -364,8 +364,8 @@ export function SplitBillDialog({
 
                       {/* Item level split drawer */}
                       {!isOrderSelected && isExpanded && order.items.length > 0 ? (
-                        <div className="border-t-2 border-sky-500/30 bg-zinc-950/80 p-3 space-y-2">
-                          <p className="text-[10px] font-black uppercase tracking-wider text-sky-400">
+                        <div className="border-t-2 border-sky-500/30 bg-zinc-50/80 p-3 space-y-2">
+                          <p className="text-[10px] font-black uppercase tracking-wider text-sky-700">
                             Split specific items:
                           </p>
                           <div className="space-y-1.5">
@@ -375,10 +375,10 @@ export function SplitBillDialog({
                               return (
                                 <div
                                   key={item._id}
-                                  className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-zinc-900 border border-zinc-700/80"
+                                  className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-white border border-zinc-300/80"
                                 >
                                   <div className="min-w-0 pr-2">
-                                    <span className="font-bold text-zinc-200 truncate block">
+                                    <span className="font-bold text-zinc-800 truncate block">
                                       {item.productName}
                                     </span>
                                     <span className="text-[10px] text-zinc-500 font-mono">
@@ -387,21 +387,21 @@ export function SplitBillDialog({
                                   </div>
 
                                   <div className="flex items-center gap-2 shrink-0">
-                                    <span className="text-[11px] text-sky-400 font-bold">
+                                    <span className="text-[11px] text-sky-700 font-bold">
                                       Move:
                                     </span>
-                                    <div className="flex items-center rounded-lg bg-zinc-800 border border-zinc-600 overflow-hidden">
+                                    <div className="flex items-center rounded-lg bg-zinc-100 border border-zinc-400 overflow-hidden">
                                       <button
                                         type="button"
                                         onClick={() =>
                                           setItemQty(item._id, item.quantity, currQty - 1)
                                         }
                                         disabled={currQty <= 0}
-                                        className="size-6 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-sky-600 disabled:opacity-40 cursor-pointer font-bold"
+                                        className="size-6 flex items-center justify-center text-zinc-700 hover:text-white hover:bg-sky-600 disabled:opacity-40 cursor-pointer font-bold"
                                       >
                                         -
                                       </button>
-                                      <span className="w-7 text-center font-black text-xs font-mono text-white bg-zinc-900">
+                                      <span className="w-7 text-center font-black text-xs font-mono text-zinc-900 bg-white">
                                         {currQty}
                                       </span>
                                       <button
@@ -410,7 +410,7 @@ export function SplitBillDialog({
                                           setItemQty(item._id, item.quantity, currQty + 1)
                                         }
                                         disabled={currQty >= item.quantity}
-                                        className="size-6 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-sky-600 disabled:opacity-40 cursor-pointer font-bold"
+                                        className="size-6 flex items-center justify-center text-zinc-700 hover:text-white hover:bg-sky-600 disabled:opacity-40 cursor-pointer font-bold"
                                       >
                                         +
                                       </button>
@@ -425,7 +425,7 @@ export function SplitBillDialog({
                                           currQty === item.quantity ? 0 : item.quantity,
                                         )
                                       }
-                                      className="h-6 text-[10px] px-1.5 font-black text-sky-400 hover:text-sky-300 hover:bg-sky-500/15"
+                                      className="h-6 text-[10px] px-1.5 font-black text-sky-700 hover:text-sky-700 hover:bg-sky-500/15"
                                     >
                                       {currQty === item.quantity ? "Clear" : "All"}
                                     </Button>
@@ -445,12 +445,12 @@ export function SplitBillDialog({
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 sm:p-4 border-t-2 border-sky-500/40 bg-zinc-900 flex items-center justify-between gap-3">
+        <div className="p-3.5 sm:p-4 border-t-2 border-sky-500/40 bg-white flex items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"
             onClick={() => onOpenChange(false)}
-            className="text-xs font-bold text-zinc-400 hover:text-zinc-200"
+            className="text-xs font-bold text-zinc-600 hover:text-zinc-800"
           >
             Cancel
           </Button>

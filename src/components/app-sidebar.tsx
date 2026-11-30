@@ -18,6 +18,7 @@ import {
   IconFileInvoice,
   IconHistory,
   IconCalculator,
+  IconReportMoney,
 } from "@tabler/icons-react"
 import type { Icon } from "@tabler/icons-react"
 
@@ -50,6 +51,7 @@ const data: { navMain: { title: string; url: string; icon: Icon }[] } = {
     { title: "M-Pesa", url: "/admin/mpesa", icon: IconDeviceMobile },
     { title: "Tables", url: "/admin/tables", icon: IconTable },
     { title: "Shifts", url: "/admin/shifts", icon: IconCashRegister },
+    { title: "Registers", url: "/admin/registers", icon: IconReportMoney },
     { title: "Expenses", url: "/admin/expenses", icon: IconWallet },
     { title: "Invoices", url: "/admin/invoices", icon: IconFileInvoice },
     { title: "Accounting", url: "/admin/accounting", icon: IconCalculator },

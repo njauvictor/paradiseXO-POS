@@ -32,6 +32,7 @@ import { Route as AdminPaymentsRouteImport } from './routes/admin/payments'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
 import { Route as AdminPurchasesRouteImport } from './routes/admin/purchases'
 import { Route as AdminReceiptsRouteImport } from './routes/admin/receipts'
+import { Route as AdminRegistersRouteImport } from './routes/admin/registers'
 import { Route as AdminSalesRouteImport } from './routes/admin/sales'
 import { Route as AdminShiftsRouteImport } from './routes/admin/shifts'
 import { Route as AdminStockRouteImport } from './routes/admin/stock'
@@ -170,6 +171,11 @@ const AdminPurchasesRoute = AdminPurchasesRouteImport.update({
 const AdminReceiptsRoute = AdminReceiptsRouteImport.update({
   id: '/receipts',
   path: '/receipts',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminRegistersRoute = AdminRegistersRouteImport.update({
+  id: '/registers',
+  path: '/registers',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminSalesRoute = AdminSalesRouteImport.update({
@@ -316,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/admin/products': typeof AdminProductsRoute
   '/admin/purchases': typeof AdminPurchasesRoute
   '/admin/receipts': typeof AdminReceiptsRoute
+  '/admin/registers': typeof AdminRegistersRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/shifts': typeof AdminShiftsRoute
   '/admin/stock': typeof AdminStockRoute
@@ -362,6 +369,7 @@ export interface FileRoutesByTo {
   '/admin/products': typeof AdminProductsRoute
   '/admin/purchases': typeof AdminPurchasesRoute
   '/admin/receipts': typeof AdminReceiptsRoute
+  '/admin/registers': typeof AdminRegistersRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/shifts': typeof AdminShiftsRoute
   '/admin/stock': typeof AdminStockRoute
@@ -412,6 +420,7 @@ export interface FileRoutesById {
   '/admin/products': typeof AdminProductsRoute
   '/admin/purchases': typeof AdminPurchasesRoute
   '/admin/receipts': typeof AdminReceiptsRoute
+  '/admin/registers': typeof AdminRegistersRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/shifts': typeof AdminShiftsRoute
   '/admin/stock': typeof AdminStockRoute
@@ -463,6 +472,7 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/purchases'
     | '/admin/receipts'
+    | '/admin/registers'
     | '/admin/sales'
     | '/admin/shifts'
     | '/admin/stock'
@@ -509,6 +519,7 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/purchases'
     | '/admin/receipts'
+    | '/admin/registers'
     | '/admin/sales'
     | '/admin/shifts'
     | '/admin/stock'
@@ -558,6 +569,7 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/purchases'
     | '/admin/receipts'
+    | '/admin/registers'
     | '/admin/sales'
     | '/admin/shifts'
     | '/admin/stock'
@@ -764,6 +776,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminReceiptsRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/registers': {
+      id: '/admin/registers'
+      path: '/registers'
+      fullPath: '/admin/registers'
+      preLoaderRoute: typeof AdminRegistersRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/sales': {
       id: '/admin/sales'
       path: '/sales'
@@ -948,6 +967,7 @@ interface AdminRouteRouteChildren {
   AdminProductsRoute: typeof AdminProductsRoute
   AdminPurchasesRoute: typeof AdminPurchasesRoute
   AdminReceiptsRoute: typeof AdminReceiptsRoute
+  AdminRegistersRoute: typeof AdminRegistersRoute
   AdminSalesRoute: typeof AdminSalesRoute
   AdminShiftsRoute: typeof AdminShiftsRoute
   AdminStockRoute: typeof AdminStockRoute
@@ -971,6 +991,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminProductsRoute: AdminProductsRoute,
   AdminPurchasesRoute: AdminPurchasesRoute,
   AdminReceiptsRoute: AdminReceiptsRoute,
+  AdminRegistersRoute: AdminRegistersRoute,
   AdminSalesRoute: AdminSalesRoute,
   AdminShiftsRoute: AdminShiftsRoute,
   AdminStockRoute: AdminStockRoute,

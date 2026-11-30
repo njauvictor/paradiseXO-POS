@@ -61,7 +61,7 @@ export function ProductCard({
             loading="lazy"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-primary/10 via-muted to-muted/40 p-2 text-center">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-muted p-2 text-center">
             <IconBottle className="size-7 text-primary/70 transition-transform group-hover:scale-110" />
             <span className="line-clamp-1 text-[11px] font-bold text-muted-foreground/80">
               {product.brand ?? "Product"}
@@ -71,7 +71,7 @@ export function ProductCard({
 
         {/* Out of stock overlay */}
         {outOfStock ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/85 backdrop-blur-[1px]">
+          <div className="absolute inset-0 flex items-center justify-center bg-background">
             <span className="rounded-md bg-destructive/15 border border-destructive/40 px-2 py-0.5 text-xs font-black uppercase tracking-wider text-destructive">
               Out of stock
             </span>

@@ -63,8 +63,8 @@ function slipToHtml(doc: SlipDoc): string {
     .join("")
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(
-    doc.mark,
-  )} ${esc(doc.heading)}</title><style>
+    `${STORE_NAME} ${doc.heading}`.replace(/[^\w\- ]+/g, "-").replace(/\s+/g, "-"),
+  )}</title><style>
 @page { size: 80mm auto; margin: 2mm; }
 * { box-sizing: border-box; }
 body { width: 72mm; margin: 0 auto; font-family: "Courier New", Courier, monospace; font-size: 12px; line-height: 1.35; color: #000; }
@@ -88,7 +88,6 @@ ${meta}
 ${sectionHtml}
 ${footer}
 <div class="cut">* * *</div>
-<script>window.onload = function () { window.print(); }<\/script>
 </body></html>`
 }
 
@@ -110,6 +109,23 @@ function printHtml(html: string) {
   doc.open()
   doc.write(html)
   doc.close()
+  const win = iframe.contentWindow
+  const fire = () => {
+    try {
+      win?.focus()
+      win?.print()
+    } catch {
+      // print blocked — nothing else we can do from the page
+    }
+  }
+  if (win?.document?.readyState === "complete") {
+    window.setTimeout(fire, 50)
+  } else {
+    iframe.addEventListener("load", () => window.setTimeout(fire, 50), {
+      once: true,
+    })
+    window.setTimeout(fire, 1500)
+  }
   const cleanup = () => {
     window.setTimeout(() => {
       document.body.removeChild(iframe)
@@ -119,33 +135,8 @@ function printHtml(html: string) {
   window.setTimeout(cleanup, 60_000)
 }
 
-function slipFileName(doc: SlipDoc): string {
-  const safe = doc.heading.replace(/[^a-zA-Z0-9-_]+/g, "-").replace(/^-+|-+$/g, "")
-  return `${doc.mark}-${safe === "" ? "slip" : safe}.html`
-}
-
-// Save a copy of the slip alongside printing — a self-contained HTML file
-// that opens in any browser and can be printed to PDF from there.
-function downloadSlip(doc: SlipDoc) {
-  if (typeof document === "undefined") return
-  try {
-    const blob = new Blob([slipToHtml(doc)], { type: "text/html" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = slipFileName(doc)
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
-  } catch {
-    // Downloads can be blocked (e.g. iframe/print contexts) — printing still works.
-  }
-}
-
 function printDoc(doc: SlipDoc) {
   printHtml(slipToHtml(doc))
-  downloadSlip(doc)
 }
 
 function orderContextLines(details: PosOrderDetails): string[] {

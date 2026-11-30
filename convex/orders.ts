@@ -160,6 +160,14 @@ export const createOrder = mutation({
     const actor = await resolveActor(ctx, args.sessionToken);
     requireRole(actor, ORDER_ROLES);
     const shift = await getOpenShift(ctx, actor.staff._id);
+    // POS operators must be clocked in — every order/bill/payment is
+    // recorded against their open shift register.
+    if (
+      shift === null &&
+      (actor.staff.role === "waiter" || actor.staff.role === "counter")
+    ) {
+      throw new ConvexError("Start your shift before creating orders");
+    }
 
     // Resolve the bill: explicit billId, or create one for this order.
     let bill: Doc<"bills"> | null = null;
@@ -1163,7 +1171,12 @@ export const counterQueue = query({
         .query("orderItems")
         .withIndex("by_order", (q) => q.eq("orderId", o._id))
         .collect();
-      const active = items.filter((i) => i.status !== "cancelled");
+      // Only items still awaiting dispatch count — served items were
+      // already sent to the floor by an earlier partial dispatch.
+      const active = items.filter(
+        (i) => i.status !== "cancelled" && i.status !== "served",
+      );
+      if (active.length === 0) continue;
       const itemCount = active.reduce((s, i) => s + i.quantity, 0);
       const previewParts = active
         .slice(0, 3)
@@ -1179,6 +1192,78 @@ export const counterQueue = query({
       });
     }
     return result;
+  },
+});
+
+// Dispatch queue grouped by waiter — one card per waiter containing all of
+// their sent orders with full item lists, for batch dispatch.
+export const counterQueueByWaiter = query({
+  args: { sessionToken: v.optional(v.string()) },
+  returns: v.array(
+    v.object({
+      staffId: v.id("staffAccounts"),
+      waiterName: v.string(),
+      orderCount: v.number(),
+      itemCount: v.number(),
+      totalCents: v.number(),
+      oldestAt: v.number(),
+      orders: v.array(orderView.extend({ items: v.array(orderItemView) })),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, DISPATCH_ROLES);
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_status", (q) => q.eq("status", "sent"))
+      .order("asc")
+      .take(100);
+    const staff = await ctx.db.query("staffAccounts").collect();
+    const nameById = new Map(
+      staff.map((s) => [s._id, s.displayName || s.username || "?"]),
+    );
+    const groups = new Map<
+      Id<"staffAccounts">,
+      {
+        staffId: Id<"staffAccounts">;
+        waiterName: string;
+        orderCount: number;
+        itemCount: number;
+        totalCents: number;
+        oldestAt: number;
+        orders: Array<Doc<"orders"> & { waiterName: string; items: Doc<"orderItems">[] }>;
+      }
+    >();
+    for (const o of orders) {
+      const items = await ctx.db
+        .query("orderItems")
+        .withIndex("by_order", (q) => q.eq("orderId", o._id))
+        .collect();
+      const active = items.filter(
+        (i) => i.status !== "cancelled" && i.status !== "served",
+      );
+      if (active.length === 0) continue;
+      const waiterName = nameById.get(o.openedByStaffId) ?? "?";
+      let g = groups.get(o.openedByStaffId);
+      if (g === undefined) {
+        g = {
+          staffId: o.openedByStaffId,
+          waiterName,
+          orderCount: 0,
+          itemCount: 0,
+          totalCents: 0,
+          oldestAt: o._creationTime,
+          orders: [],
+        };
+        groups.set(o.openedByStaffId, g);
+      }
+      g.orderCount += 1;
+      g.itemCount += active.reduce((s, i) => s + i.quantity, 0);
+      g.totalCents += o.totalCents;
+      g.oldestAt = Math.min(g.oldestAt, o._creationTime);
+      g.orders.push({ ...o, waiterName, items: active });
+    }
+    return [...groups.values()].sort((a, b) => a.oldestAt - b.oldestAt);
   },
 });
 

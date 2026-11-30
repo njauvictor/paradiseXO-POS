@@ -46,6 +46,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DailyStockRegister } from "#/components/admin/DailyStockRegister"
 import { createFileRoute } from "@tanstack/react-router"
 
 export const Route = createFileRoute("/admin/stock")({
@@ -83,11 +84,15 @@ function RouteComponent() {
     <Tabs defaultValue="levels" className="w-full flex-col gap-4">
       <TabsList className="mx-4 mt-4">
         <TabsTrigger value="levels">Stock levels</TabsTrigger>
+        <TabsTrigger value="register">Daily register</TabsTrigger>
         <TabsTrigger value="movements">Movements</TabsTrigger>
         <TabsTrigger value="counts">Stock counts</TabsTrigger>
       </TabsList>
       <TabsContent value="levels" className="p-4">
         <StockLevels isSuperAdmin={profile.role === "super-admin"} />
+      </TabsContent>
+      <TabsContent value="register" className="p-4">
+        <DailyStockRegister />
       </TabsContent>
       <TabsContent value="movements" className="p-4">
         <StockMovements />

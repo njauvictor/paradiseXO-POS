@@ -497,7 +497,8 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_billNumber", ["billNumber"])
     .index("by_openedBy", ["openedByStaffId"])
-    .index("by_table", ["tableId"]),
+    .index("by_table", ["tableId"])
+    .index("by_shift", ["shiftId"]),
 
   // Immutable audit trail for a bill — every meaningful action (opened,
   // order added/sent/dispatched, items adjusted, returns requested and
@@ -674,6 +675,41 @@ export default defineSchema({
   shifts: defineTable(shiftValidator)
     .index("by_staff", ["staffId"])
     .index("by_status", ["status"]),
+
+  // Store-day register — admin opens one per trading day, assigns who manned
+  // counter vs waiter, and closes it with a cash count. Stock figures are
+  // derived from stockMovements inside [openedAt, closedAt]; money and unit
+  // totals are snapshotted onto the doc at close.
+  registers: defineTable({
+    businessDate: v.string(), // YYYY-MM-DD
+    status: v.union(v.literal("open"), v.literal("closed")),
+    openedByStaffId: v.id("staffAccounts"),
+    openedAt: v.number(),
+    closedByStaffId: v.optional(v.id("staffAccounts")),
+    closedAt: v.optional(v.number()),
+    counterStaffIds: v.array(v.id("staffAccounts")),
+    waiterStaffIds: v.array(v.id("staffAccounts")),
+    openingFloatCents: v.optional(money),
+    closingCountedCents: v.optional(money),
+    expectedCashCents: v.optional(money),
+    varianceCents: v.optional(money),
+    note: v.optional(v.string()),
+    // Close-of-day snapshot
+    revenueCents: v.optional(money),
+    collectedCents: v.optional(money),
+    cashCents: v.optional(money),
+    cardCents: v.optional(money),
+    mobileCents: v.optional(money),
+    otherCents: v.optional(money),
+    tipsCents: v.optional(money),
+    pendingCount: v.optional(v.number()),
+    pendingCents: v.optional(v.number()),
+    unitsSold: v.optional(v.number()),
+    unitsReceived: v.optional(v.number()),
+    unitsWasted: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_date", ["businessDate"]),
 
   expenseCategories: defineTable(expenseCategoryValidator).index("by_name", [
     "name",

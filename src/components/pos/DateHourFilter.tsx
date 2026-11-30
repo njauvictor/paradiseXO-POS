@@ -142,11 +142,11 @@ export type DateHourVariant = "dark" | "light"
 
 const triggerClassFor = (variant: DateHourVariant) =>
   variant === "dark"
-    ? "h-9 rounded-xl bg-zinc-900 border-zinc-800 text-xs font-bold text-zinc-200"
+    ? "h-9 rounded-xl bg-white border-zinc-300 text-xs font-bold text-zinc-800"
     : "h-8 rounded-lg border-input bg-background text-xs font-medium text-foreground"
 const contentClassFor = (variant: DateHourVariant) =>
   variant === "dark"
-    ? "bg-zinc-900 border-zinc-800 text-zinc-100 dark"
+    ? "bg-white border-zinc-300 text-zinc-900"
     : "border-border bg-popover text-popover-foreground"
 const labelClassFor = (variant: DateHourVariant) =>
   variant === "dark" ? "text-zinc-500" : "text-muted-foreground"
@@ -165,6 +165,7 @@ function EndpointPicker({
   dateKey,
   hour,
   variant,
+  compact = false,
   onDate,
   onHour,
   onClear,
@@ -174,6 +175,7 @@ function EndpointPicker({
   dateKey: string
   hour: HourFilter
   variant: DateHourVariant
+  compact?: boolean
   onDate: (key: string) => void
   onHour: (v: HourFilter) => void
   onClear: () => void
@@ -194,7 +196,11 @@ function EndpointPicker({
         <Button
           type="button"
           variant="outline"
-          className={`${triggerClass} w-full justify-start gap-1.5 font-normal sm:w-44`}
+          className={`${
+            compact
+              ? "h-8 rounded-lg bg-white border-zinc-300 text-[11px] font-bold text-zinc-800"
+              : triggerClass
+          } w-full justify-start gap-1.5 font-normal ${compact ? "sm:w-36" : "sm:w-44"}`}
         >
           <span
             className={`shrink-0 text-[10px] font-black uppercase tracking-wide ${labelClassFor(variant)}`}
@@ -213,12 +219,12 @@ function EndpointPicker({
           captionLayout="dropdown"
           selected={selected}
           onSelect={(d) => onDate(d === undefined ? "" : localDateKey(d.getTime()))}
-          className={variant === "dark" ? "rounded-lg text-zinc-100" : "rounded-lg"}
+          className={variant === "dark" ? "rounded-lg text-zinc-900" : "rounded-lg"}
         />
 
         <div
           className={`mt-3 flex items-center gap-2 border-t pt-3 ${
-            variant === "dark" ? "border-zinc-800" : "border-border"
+            variant === "dark" ? "border-zinc-300" : "border-border"
           }`}
         >
           <span
@@ -246,7 +252,7 @@ function EndpointPicker({
               size="sm"
               className={`h-8 shrink-0 px-2 text-[11px] font-black ${
                 variant === "dark"
-                  ? "text-zinc-400 hover:text-zinc-100"
+                  ? "text-zinc-600 hover:text-zinc-900"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={onClear}
@@ -267,12 +273,14 @@ export function DateHourControls({
   onChange,
   variant = "dark",
   label,
+  compact = false,
 }: {
   value: DateHourValue
   onChange: (patch: Partial<DateHourValue>) => void
   variant?: DateHourVariant
   // Optional group caption rendered before the From picker (e.g. "Ordered").
   label?: string
+  compact?: boolean
 }) {
   const hasAny = hasDateHourFilter(value)
   return (
@@ -290,6 +298,7 @@ export function DateHourControls({
         dateKey={value.customDateFrom}
         hour={value.fromHour}
         variant={variant}
+        compact={compact}
         onDate={(customDateFrom) => onChange({ customDateFrom })}
         onHour={(fromHour) => onChange({ fromHour })}
         onClear={() =>
@@ -302,6 +311,7 @@ export function DateHourControls({
         dateKey={value.customDateTo}
         hour={value.toHour}
         variant={variant}
+        compact={compact}
         onDate={(customDateTo) => onChange({ customDateTo })}
         onHour={(toHour) => onChange({ toHour })}
         onClear={() => onChange({ customDateTo: "", toHour: "all" })}
@@ -313,7 +323,7 @@ export function DateHourControls({
           size="sm"
           className={`h-8 px-2 text-[11px] font-black ${
             variant === "dark"
-              ? "text-zinc-400 hover:text-zinc-100"
+              ? "text-zinc-600 hover:text-zinc-900"
               : "text-muted-foreground hover:text-foreground"
           }`}
           onClick={() => onChange(DEFAULT_DATE_HOUR)}

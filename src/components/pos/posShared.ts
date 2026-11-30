@@ -90,6 +90,17 @@ export type PosOrderDetails = {
   saleId?: Id<"sales">
 }
 
+// counterQueueByWaiter — all sent orders grouped under one waiter.
+export type PosWaiterQueueGroup = {
+  staffId: Id<"staffAccounts">
+  waiterName: string
+  orderCount: number
+  itemCount: number
+  totalCents: number
+  oldestAt: number
+  orders: Array<PosOrder & { items: PosOrderItem[] }>
+}
+
 // A bill groups several orders under one customer/tab.
 export type PosBill = {
   _id: Id<"bills">
@@ -252,6 +263,19 @@ export type PosShift = {
 // operator's token — POS screens only mount while unlocked anyway.
 export function useSessionToken(): string | undefined {
   return getPosOperator()?.sessionToken
+}
+
+// Drop the saved in-progress order draft for the current operator — used
+// when navigating to a fresh order form (New Order / Add order to bill) so
+// stale cart lines and form selections never carry over.
+export function clearPosOrderDraft(station: "waiter" | "counter"): void {
+  try {
+    window.localStorage.removeItem(
+      `pos-order-draft:${station}:${getPosOperator()?.staffAccountId ?? "anon"}`,
+    )
+  } catch {
+    // Storage unavailable — ignore.
+  }
 }
 
 export const TABLE_STATUS_STYLE: Record<

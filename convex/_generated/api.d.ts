@@ -25,6 +25,7 @@ import type * as orders from "../orders.js";
 import type * as passwordResets from "../passwordResets.js";
 import type * as pins from "../pins.js";
 import type * as purchases from "../purchases.js";
+import type * as registers from "../registers.js";
 import type * as roleValidator from "../roleValidator.js";
 import type * as sales from "../sales.js";
 import type * as sections from "../sections.js";
@@ -59,6 +60,7 @@ declare const fullApi: ApiFromModules<{
   passwordResets: typeof passwordResets;
   pins: typeof pins;
   purchases: typeof purchases;
+  registers: typeof registers;
   roleValidator: typeof roleValidator;
   sales: typeof sales;
   sections: typeof sections;

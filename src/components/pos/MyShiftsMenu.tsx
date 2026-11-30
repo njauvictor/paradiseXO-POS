@@ -36,19 +36,19 @@ export function MyShiftsMenu({
         <button
           type="button"
           title="My shifts"
-          className="flex size-8 cursor-pointer items-center justify-center rounded-full border border-zinc-800 bg-zinc-800/70 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-100"
+          className="flex size-8 cursor-pointer items-center justify-center rounded-full border border-zinc-300 bg-zinc-100/70 text-zinc-600 transition-colors hover:bg-zinc-200 hover:text-zinc-900"
         >
           <History className="size-4" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-80 border-zinc-800 bg-zinc-900 text-zinc-100"
+        className="w-80 border-zinc-300 bg-white text-zinc-900"
       >
-        <DropdownMenuLabel className="text-xs font-black uppercase tracking-wider text-zinc-400">
+        <DropdownMenuLabel className="text-xs font-black uppercase tracking-wider text-zinc-600">
           My shifts
         </DropdownMenuLabel>
-        <DropdownMenuSeparator className="bg-zinc-800" />
+        <DropdownMenuSeparator className="bg-zinc-100" />
         <div className="max-h-80 overflow-y-auto">
           {shifts === undefined ? (
             <p className="px-3 py-4 text-center text-xs text-zinc-500">
@@ -63,24 +63,24 @@ export function MyShiftsMenu({
               {shifts.map((s) => (
                 <li
                   key={s._id}
-                  className="rounded-lg border border-zinc-800/80 bg-zinc-800/40 px-3 py-2"
+                  className="rounded-lg border border-zinc-300/80 bg-zinc-100/40 px-3 py-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-zinc-200">
+                    <span className="text-xs font-bold text-zinc-800">
                       {formatDateTime(s._creationTime)}
                     </span>
                     <span
                       className={cn(
                         "rounded-full px-2 py-0.5 text-[10px] font-black uppercase",
                         s.status === "open"
-                          ? "bg-emerald-500/20 text-emerald-300"
-                          : "bg-zinc-700/60 text-zinc-400",
+                          ? "bg-emerald-500/20 text-emerald-700"
+                          : "bg-zinc-200/60 text-zinc-600",
                       )}
                     >
                       {s.status}
                     </span>
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-600">
                     <span className="font-semibold uppercase text-zinc-500">
                       {s.station}
                     </span>
@@ -97,8 +97,8 @@ export function MyShiftsMenu({
                         className={cn(
                           "font-bold",
                           s.varianceCents === 0
-                            ? "text-emerald-400"
-                            : "text-amber-400",
+                            ? "text-emerald-700"
+                            : "text-amber-700",
                         )}
                       >
                         variance {formatCents(s.varianceCents)}
@@ -110,10 +110,10 @@ export function MyShiftsMenu({
             </ul>
           )}
         </div>
-        <DropdownMenuSeparator className="bg-zinc-800" />
+        <DropdownMenuSeparator className="bg-zinc-100" />
         <DropdownMenuItem
           asChild
-          className="cursor-pointer justify-center text-xs font-bold text-primary focus:bg-zinc-800 focus:text-primary"
+          className="cursor-pointer justify-center text-xs font-bold text-primary focus:bg-zinc-100 focus:text-primary"
         >
           <Link to={shiftPath}>Open my shift page →</Link>
         </DropdownMenuItem>
