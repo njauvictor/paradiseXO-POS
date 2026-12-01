@@ -96,18 +96,12 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle>
               {open === "open" ? "Start shift" : "End shift"}
             </DialogTitle>
-            <DialogDescription>
-              {open === "open"
-                ? scheduled
-                  ? `You're rostered for ${shift.shiftDate ?? "today"} — enter the opening cash float to start.`
-                  : "Enter the opening cash float in the drawer."
-                : "Review the shift register, count the physical cash and enter it — the system shows expected cash and variance."}
-            </DialogDescription>
+         
           </DialogHeader>
           {open === "close" ? (
             <ShiftRegister sessionToken={sessionToken} />
@@ -119,7 +113,9 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
               void submit()
             }}
           >
-            <div className="flex flex-col gap-1.5">
+            
+            <DialogFooter className="w-full flex-row flex justify-between">
+              <div className="flex flex-row gap-1.5">
               <Label htmlFor="shift-amount">
                 {open === "open" ? "Opening float (KES)" : "Counted cash (KES)"}
               </Label>
@@ -129,13 +125,13 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder={open === "open" ? "0.00 (optional)" : "0.00"}
-                required={open === "close"}
                 disabled={pending}
                 autoFocus
               />
             </div>
-            <DialogFooter>
-              <Button
+
+          <div className="flex items-center gap-1.5">
+                <Button
                 type="button"
                 variant="outline"
                 onClick={() => setOpen(null)}
@@ -146,6 +142,7 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
               <Button type="submit" disabled={pending}>
                 {pending ? "Saving…" : open === "open" ? "Start" : "End shift"}
               </Button>
+          </div>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -186,7 +186,7 @@ export function PosPinPad({
           `}
         >
           {filled && (
-            <span className="size-2.5 rounded-full bg-white shadow-sm" />
+            <span className="size-2.5 rounded-full bg-primary shadow-sm" />
           )}
         </div>
       );

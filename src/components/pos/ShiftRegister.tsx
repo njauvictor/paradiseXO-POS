@@ -110,7 +110,7 @@ export function ShiftRegister({
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 ">
         <Stat
           label="Orders"
           value={`${s.orders.total} · ${formatCents(s.orders.valueCents)}`}
@@ -138,20 +138,20 @@ export function ShiftRegister({
           label="Sales completed"
           value={`${s.sales.count} · ${formatCents(s.sales.totalCents)}`}
         />
-        <Stat
+        {/* <Stat
           label="Cash tips"
           value={formatCents(s.payments.tipsCents)}
-        />
+        /> */}
         <Stat
           label="Expected drawer cash"
           value={formatCents(s.expectedCashCents)}
           tone="good"
         />
-        <Stat
+        {/* <Stat
           label="Expenses"
           value={`${s.expenses.count} · ${formatCents(s.expenses.totalCents)}`}
           tone={s.expenses.totalCents > 0 ? "bad" : "default"}
-        />
+        /> */}
         <Stat
           label="Wastage"
           value={`${s.wastage.count} item${s.wastage.count === 1 ? "" : "s"} · ${s.wastage.units} unit${s.wastage.units === 1 ? "" : "s"}`}
@@ -162,11 +162,11 @@ export function ShiftRegister({
           value={formatCents(s.orders.returnedCents)}
           tone={s.orders.returnedCents > 0 ? "bad" : "default"}
         />
-        <Stat
+        {/* <Stat
           label="Cancelled orders"
           value={String(s.orders.cancelled)}
           tone={s.orders.cancelled > 0 ? "warn" : "default"}
-        />
+        /> */}
       </div>
 
       {/* Payment method split */}

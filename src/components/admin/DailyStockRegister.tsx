@@ -355,10 +355,7 @@ export function DailyStockRegister({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-black text-foreground">Daily stock register</h2>
-          <p className="text-xs text-muted-foreground">
-            Stock in/out vs physical counts · sales vs money collected —{" "}
-            {formatDateTime(reg.startMs)} → {formatDateTime(reg.endMs - 1)}
-          </p>
+       
         </div>
         {bounds === undefined ? (
           <Input
@@ -371,7 +368,7 @@ export function DailyStockRegister({
       </div>
 
       {/* KPI row */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 ">
         <Kpi
           label="Units sold"
           value={qty(t.soldQty)}
