@@ -53,6 +53,7 @@ export type PosOrder = {
   type: string
   tableNumber?: string
   tableId?: Id<"tables">
+  tableName?: string
   section?: string
   customerName?: string
   notes?: string
@@ -109,6 +110,7 @@ export type PosBill = {
   type: string
   tableId?: Id<"tables">
   tableNumber?: string
+  tableName?: string
   section?: string
   customerName?: string
   customerNote?: string
@@ -223,6 +225,7 @@ export type PosPendingBill = {
   billNumber: string
   type: string
   tableNumber?: string
+  tableName?: string
   section?: string
   customerName?: string
   waiterName: string

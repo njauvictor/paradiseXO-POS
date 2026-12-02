@@ -12,11 +12,12 @@ export type SlipMark = "ORDER" | "DISPATCH" | "BILL" | "RECEIPT"
 
 type SlipRow = { left: string; right?: string; bold?: boolean }
 type SlipSection = { title?: string; rows: SlipRow[] }
+type SlipMeta = string | { text: string; bold?: boolean }
 
 type SlipDoc = {
   mark: SlipMark
   heading: string
-  meta: string[]
+  meta: SlipMeta[]
   sections: SlipSection[]
   footer?: string[]
 }
@@ -35,7 +36,7 @@ function money(cents: number): string {
   return formatCents(cents)
 }
 
-function slipToHtml(doc: SlipDoc): string {
+function slipBodyHtml(doc: SlipDoc): string {
   const sectionHtml = doc.sections
     .map((s) => {
       const title = s.title
@@ -51,36 +52,22 @@ function slipToHtml(doc: SlipDoc): string {
             }</div>`,
         )
         .join("")
-      return `${title}${rows}<div class="sep">--------------------------------</div>`
+      return `${title}${rows}<div class="sep"></div>`
     })
     .join("")
 
   const meta = doc.meta
-    .map((m) => `<div class="meta">${esc(m)}</div>`)
+    .map((m) => {
+      const text = typeof m === "string" ? m : m.text
+      const bold = typeof m !== "string" && m.bold === true
+      return `<div class="meta${bold ? " bold" : ""}">${esc(text)}</div>`
+    })
     .join("")
   const footer = (doc.footer ?? ["Thank you — come again!"])
     .map((f) => `<div class="foot">${esc(f)}</div>`)
     .join("")
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(
-    `${STORE_NAME} ${doc.heading}`.replace(/[^\w\- ]+/g, "-").replace(/\s+/g, "-"),
-  )}</title><style>
-@page { size: 80mm auto; margin: 2mm; }
-* { box-sizing: border-box; }
-body { width: 72mm; margin: 0 auto; font-family: "Courier New", Courier, monospace; font-size: 12px; line-height: 1.35; color: #000; }
-.mark { text-align: center; font-size: 20px; font-weight: 900; letter-spacing: 2px; border: 2px solid #000; padding: 2px 0; margin-bottom: 4px; }
-.store { text-align: center; font-size: 13px; font-weight: 900; }
-.head { text-align: center; font-size: 13px; font-weight: 700; margin-top: 2px; }
-.meta { text-align: center; font-size: 11px; }
-.sec-title { font-weight: 900; text-decoration: underline; margin-top: 4px; }
-.row { display: flex; justify-content: space-between; gap: 6px; }
-.row .l { flex: 1; }
-.row .r { white-space: nowrap; }
-.row.bold { font-weight: 900; }
-.sep { border-top: 1px dashed #000; margin: 3px 0; }
-.foot { text-align: center; font-size: 11px; margin-top: 4px; }
-.cut { text-align: center; margin-top: 6px; letter-spacing: 2px; }
-</style></head><body>
+  return `<div class="slip">
 <div class="mark">${esc(doc.mark)}</div>
 <div class="store">${esc(STORE_NAME)}</div>
 <div class="head">${esc(doc.heading)}</div>
@@ -88,6 +75,40 @@ ${meta}
 ${sectionHtml}
 ${footer}
 <div class="cut">* * *</div>
+</div>`
+}
+
+function slipsToHtml(docs: SlipDoc[]): string {
+  const first = docs[0]
+  const titleText = first
+    ? `${STORE_NAME} ${first.heading}`.replace(/[^\w\- ]+/g, "-").replace(/\s+/g, "-")
+    : STORE_NAME
+  const bodies = docs
+    .map((d) => slipBodyHtml(d))
+    .join(`<div class="page-break"></div>`)
+
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(
+    titleText,
+  )}</title><style>
+@page { size: 80mm auto; margin: 2mm; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { width: 72mm; margin: 0 auto; font-family: "Consolas", "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace; font-size: 13px; font-weight: 700; line-height: 1.4; color: #000; background: #fff; }
+.page-break { page-break-after: always; break-after: page; height: 6mm; }
+.mark { text-align: center; font-size: 20px; font-weight: 900; letter-spacing: 2px; border: 2.5px solid #000; padding: 3px 0; margin-bottom: 5px; }
+.store { text-align: center; font-size: 15px; font-weight: 900; letter-spacing: 0.5px; }
+.head { text-align: center; font-size: 14px; font-weight: 900; margin-top: 2px; margin-bottom: 3px; }
+.meta { text-align: center; font-size: 12px; font-weight: 700; }
+.meta.bold { font-size: 13px; font-weight: 900; }
+.sec-title { font-size: 13px; font-weight: 900; text-decoration: underline; margin-top: 5px; margin-bottom: 2px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 1.5px 0; font-size: 13px; font-weight: 700; }
+.row .l { flex: 1; word-break: break-word; }
+.row .r { white-space: nowrap; font-weight: 800; }
+.row.bold { font-size: 14px; font-weight: 900; padding-top: 3px; }
+.sep { border-top: 1.5px dashed #000; margin: 5px 0; height: 0; }
+.foot { text-align: center; font-size: 12px; font-weight: 700; margin-top: 5px; }
+.cut { text-align: center; font-size: 12px; font-weight: 900; margin-top: 6px; letter-spacing: 3px; }
+</style></head><body>
+${bodies}
 </body></html>`
 }
 
@@ -136,18 +157,38 @@ function printHtml(html: string) {
 }
 
 function printDoc(doc: SlipDoc) {
-  printHtml(slipToHtml(doc))
+  printHtml(slipsToHtml([doc]))
 }
 
-function orderContextLines(details: PosOrderDetails): string[] {
+function printDocs(docs: SlipDoc[]) {
+  if (docs.length === 0) return
+  printHtml(slipsToHtml(docs))
+}
+
+// Table number + name + section — always bold on slips so the floor can
+// spot the seating at a glance.
+function seatingLine(
+  tableNumber: string | undefined,
+  tableName: string | undefined,
+  section: string | undefined,
+): SlipMeta | null {
+  if (!tableNumber) return null
+  const parts = [`Table ${tableNumber}`]
+  if (tableName) parts.push(tableName)
+  if (section) parts.push(section)
+  return { text: parts.join(" · "), bold: true }
+}
+
+function orderContextLines(details: PosOrderDetails): SlipMeta[] {
   const o = details.order
-  const lines = [
+  const lines: SlipMeta[] = [
     `${formatDateTime(o._creationTime)} · ${o.type.replace(/_/g, " ").toUpperCase()}`,
   ]
-  if (o.tableNumber) {
-    lines.push(`Table ${o.tableNumber}${o.section ? ` · ${o.section}` : ""}`)
+  const seating = seatingLine(o.tableNumber, o.tableName, o.section)
+  if (seating !== null) lines.push(seating)
+  if (o.customerName) {
+    lines.push({ text: `Customer: ${o.customerName}`, bold: true })
   }
-  if (o.customerName) lines.push(`Customer: ${o.customerName}`)
   lines.push(`Waiter: ${o.waiterName}`)
   if (o.billNumber) lines.push(`Bill: ${o.billNumber}`)
   return lines
@@ -177,17 +218,31 @@ function orderItemsSection(details: PosOrderDetails): SlipSection {
   return { rows }
 }
 
-export function printOrderSlip(
+function buildOrderSlipDoc(
   details: PosOrderDetails,
   mark: SlipMark = "ORDER",
-) {
+): SlipDoc {
   const o = details.order
-  printDoc({
+  return {
     mark,
     heading: `${mark} ${o.orderNumber}`,
     meta: orderContextLines(details),
     sections: [orderItemsSection(details)],
-  })
+  }
+}
+
+export function printOrderSlip(
+  details: PosOrderDetails,
+  mark: SlipMark = "ORDER",
+) {
+  printDoc(buildOrderSlipDoc(details, mark))
+}
+
+export function printDispatchAndOrderSlips(details: PosOrderDetails) {
+  printDocs([
+    buildOrderSlipDoc(details, "DISPATCH"),
+    buildOrderSlipDoc(details, "ORDER"),
+  ])
 }
 
 export function printBillSlip(details: PosBillDetails) {
@@ -218,13 +273,14 @@ export function printBillSlip(details: PosBillDetails) {
       },
     ],
   })
-  const meta = [
+  const meta: SlipMeta[] = [
     `${formatDateTime(b._creationTime)} · ${b.type.replace(/_/g, " ").toUpperCase()}`,
   ]
-  if (b.tableNumber) {
-    meta.push(`Table ${b.tableNumber}${b.section ? ` · ${b.section}` : ""}`)
+  const seating = seatingLine(b.tableNumber, b.tableName, b.section)
+  if (seating !== null) meta.push(seating)
+  if (b.customerName) {
+    meta.push({ text: `Customer: ${b.customerName}`, bold: true })
   }
-  if (b.customerName) meta.push(`Customer: ${b.customerName}`)
   meta.push(`Opened by: ${b.waiterName}`)
   if (b.customerNote) meta.push(`Note: ${b.customerNote}`)
   printDoc({ mark: "BILL", heading: `BILL ${b.billNumber}`, meta, sections })
@@ -309,14 +365,15 @@ export function printReceiptSlip(details: PosBillDetails) {
       ],
     },
   ]
-  const meta = [
+  const meta: SlipMeta[] = [
     `${formatDateTime(Date.now())} · RECEIPT`,
     `Bill: ${b.billNumber} · ${b.type.replace(/_/g, " ").toUpperCase()}`,
   ]
-  if (b.tableNumber) {
-    meta.push(`Table ${b.tableNumber}${b.section ? ` · ${b.section}` : ""}`)
+  const seating = seatingLine(b.tableNumber, b.tableName, b.section)
+  if (seating !== null) meta.push(seating)
+  if (b.customerName) {
+    meta.push({ text: `Customer: ${b.customerName}`, bold: true })
   }
-  if (b.customerName) meta.push(`Customer: ${b.customerName}`)
   printDoc({ mark: "RECEIPT", heading: `RECEIPT ${b.billNumber}`, meta, sections })
 }
 
@@ -333,6 +390,18 @@ export async function printOrderSlipById(
     sessionToken,
   })) as PosOrderDetails | null
   if (details !== null) printOrderSlip(details, mark)
+}
+
+export async function printDispatchAndOrderSlipsById(
+  convex: ConvexReactClient,
+  orderId: Id<"orders">,
+  sessionToken: string | undefined,
+) {
+  const details = (await convex.query(api.orders.orderDetails, {
+    orderId,
+    sessionToken,
+  })) as PosOrderDetails | null
+  if (details !== null) printDispatchAndOrderSlips(details)
 }
 
 export async function printBillSlipById(

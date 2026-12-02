@@ -1,5 +1,7 @@
+import * as React from "react"
 import { useQuery } from "convex/react"
 import {
+  IconAlertTriangle,
   IconArmchair,
   IconClipboardList,
   IconRotate,
@@ -13,6 +15,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "#/lib/utils"
 import { ReturnRequestsPanel } from "#/components/counter/ReturnRequestsPanel"
+import { OrderActionModal } from "#/components/pos/OrderActionModal"
+import type { OrderActionTarget } from "#/components/pos/OrderActionModal"
+import type { PosBill } from "#/components/pos/posShared"
 import {
   OrderFilterBar,
   orderMatchesFilters,
@@ -62,6 +67,14 @@ export function CounterOrders({
   onOpenOrder: (orderId: Id<"orders">) => void
 }) {
   const { filters, update } = useOrderFilters()
+  const [actionOrder, setActionOrder] = React.useState<OrderActionTarget | null>(null)
+  const [actionTab, setActionTab] = React.useState<"wastage" | "return">("wastage")
+
+  const openBills = useQuery(
+    api.bills.listOpenBills,
+    sessionToken !== undefined ? { sessionToken } : "skip",
+  ) as PosBill[] | undefined
+
   const orders = useQuery(
     api.orders.counterOrders,
     sessionToken !== undefined
@@ -107,7 +120,7 @@ export function CounterOrders({
         />
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
           <IconClipboardList className="size-4" />
           {visibleOrders.length} order{visibleOrders.length === 1 ? "" : "s"} — open any to
@@ -198,20 +211,68 @@ export function CounterOrders({
               ) : null}
             </div>
 
-            <div className="mt-auto flex items-center justify-between gap-2">
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[10px] text-muted-foreground/70">
                 {formatDateTime(o._creationTime)}
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 px-2.5 text-xs font-bold"
-                onClick={() => onOpenOrder(o._id)}
-              >
-                {o.status === "dispatched" || o.status === "closed"
-                  ? "Adjust"
-                  : "View"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {["open", "sent", "dispatched"].includes(o.status) ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-[11px] font-bold border-rose-300 text-rose-700 hover:bg-rose-50 gap-1"
+                    onClick={() => {
+                      setActionTab("wastage")
+                      setActionOrder({
+                        _id: o._id,
+                        orderNumber: o.orderNumber,
+                        status: o.status,
+                        totalCents: o.totalCents,
+                        billNumber: o.billNumber,
+                        tableNumber: o.tableNumber,
+                        customerName: o.customerName,
+                        waiterName: o.waiterName,
+                      })
+                    }}
+                  >
+                    <IconAlertTriangle className="size-3" />
+                    Waste
+                  </Button>
+                ) : null}
+                {["dispatched", "closed"].includes(o.status) ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-[11px] font-bold border-sky-300 text-sky-700 hover:bg-sky-50 gap-1"
+                    onClick={() => {
+                      setActionTab("return")
+                      setActionOrder({
+                        _id: o._id,
+                        orderNumber: o.orderNumber,
+                        status: o.status,
+                        totalCents: o.totalCents,
+                        billNumber: o.billNumber,
+                        tableNumber: o.tableNumber,
+                        customerName: o.customerName,
+                        waiterName: o.waiterName,
+                      })
+                    }}
+                  >
+                    <IconRotate className="size-3" />
+                    Return
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs font-bold"
+                  onClick={() => onOpenOrder(o._id)}
+                >
+                  {o.status === "dispatched" || o.status === "closed"
+                    ? "Adjust"
+                    : "View"}
+                </Button>
+              </div>
             </div>
           </div>
         ))}
@@ -221,6 +282,19 @@ export function CounterOrders({
           </p>
         ) : null}
       </div>
+
+      <OrderActionModal
+        open={actionOrder !== null}
+        onOpenChange={(o) => {
+          if (!o) setActionOrder(null)
+        }}
+        order={actionOrder}
+        initialTab={actionTab}
+        sessionToken={sessionToken}
+        canConfirmReturnDirectly
+        allBills={openBills ?? []}
+        onSuccess={() => setActionOrder(null)}
+      />
     </div>
   )
 }

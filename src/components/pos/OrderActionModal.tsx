@@ -1,10 +1,9 @@
 import * as React from "react"
-import { useMutation } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { ConvexError } from "convex/values"
 import { toast } from "sonner"
 import {
   IconAlertTriangle,
-  IconArrowsExchange,
   IconCheck,
   IconClock,
   IconRotate,
@@ -24,7 +23,6 @@ import {
   DialogDescription,
   DialogHeader,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -78,7 +76,7 @@ interface OrderActionModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   order: OrderActionTarget | null
-  initialTab?: "wastage" | "transfer" | "return"
+  initialTab?: "wastage" | "return"
   sessionToken?: string
   canConfirmReturnDirectly?: boolean
   allBills?: PosBill[]
@@ -92,10 +90,9 @@ export function OrderActionModal({
   initialTab = "wastage",
   sessionToken,
   canConfirmReturnDirectly = false,
-  allBills = [],
   onSuccess,
 }: OrderActionModalProps) {
-  const [tab, setTab] = React.useState<"wastage" | "transfer" | "return">(initialTab)
+  const [tab, setTab] = React.useState<"wastage" | "return">(initialTab)
 
   React.useEffect(() => {
     if (open) {
@@ -108,12 +105,6 @@ export function OrderActionModal({
   const [wastePending, setWastePending] = React.useState(false)
   const wasteOrderMutation = useMutation(api.orders.wasteOrder)
 
-  // ---------------- TRANSFER STATE ----------------
-  const [targetBillId, setTargetBillId] = React.useState<Id<"bills"> | null>(null)
-  const [transferPending, setTransferPending] = React.useState(false)
-  const [searchBill, setSearchBill] = React.useState("")
-  const transferOrderMutation = useMutation(api.bills.transferOrder)
-
   // ---------------- RETURN STATE ----------------
   const [returnQty, setReturnQty] = React.useState<Record<string, number>>({})
   const [returnReason, setReturnReason] = React.useState("")
@@ -125,34 +116,26 @@ export function OrderActionModal({
   // Reset form when order changes
   React.useEffect(() => {
     setWasteExplanation("")
-    setTargetBillId(null)
     setReturnReason("")
-    setSearchBill("")
     // Initialize return quantities to 0
     setReturnQty({})
   }, [order?._id, open])
 
+  const fetchedDetails = useQuery(
+    api.orders.orderDetails,
+    open && order && order.items === undefined
+      ? { sessionToken, orderId: order._id }
+      : "skip",
+  )
+
   if (!order) return null
 
-  const items = order.items ?? []
+  const items = order.items ?? fetchedDetails?.items ?? []
+  const effectiveSaleId = order.saleId ?? fetchedDetails?.saleId
+  const effectivePendingReturnId = order.pendingReturnId
   const returnableItems = items.filter((i) => {
     const left = i.quantity - (i.returnedQty ?? 0)
     return left > 0
-  })
-
-  // Transfer candidate bills (exclude current bill)
-  const transferCandidateBills = allBills.filter(
-    (b) => b._id !== order.billId && b.status === "open",
-  )
-  const filteredTransferBills = transferCandidateBills.filter((b) => {
-    const q = searchBill.trim().toLowerCase()
-    if (!q) return true
-    return (
-      b.billNumber.toLowerCase().includes(q) ||
-      (b.customerName ?? "").toLowerCase().includes(q) ||
-      (b.tableNumber ?? "").toLowerCase().includes(q) ||
-      b.waiterName.toLowerCase().includes(q)
-    )
   })
 
   // ---------------- HANDLERS ----------------
@@ -179,29 +162,6 @@ export function OrderActionModal({
     }
   }
 
-  const handleTransferSubmit = async () => {
-    if (!targetBillId) {
-      toast.error("Please select a target bill to transfer this order to")
-      return
-    }
-
-    setTransferPending(true)
-    try {
-      await transferOrderMutation({
-        sessionToken,
-        orderId: order._id,
-        targetBillId,
-      })
-      toast.success(`Order ${order.orderNumber} transferred to new bill!`)
-      onOpenChange(false)
-      onSuccess?.()
-    } catch (err) {
-      toast.error(errorText(err))
-    } finally {
-      setTransferPending(false)
-    }
-  }
-
   const handleSelectAllReturn = () => {
     const all: Record<string, number> = {}
     for (const item of returnableItems) {
@@ -212,13 +172,13 @@ export function OrderActionModal({
   }
 
   const handleReturnSubmit = async () => {
-    if (!order.saleId && (order.status === "open" || order.status === "sent")) {
+    if (!effectiveSaleId && (order.status === "open" || order.status === "sent")) {
       toast.error(
         "Order has not been dispatched yet. You can cancel or edit it instead.",
       )
       return
     }
-    if (!order.saleId) {
+    if (!effectiveSaleId) {
       toast.error("This order has no completed sale to return against.")
       return
     }
@@ -245,7 +205,7 @@ export function OrderActionModal({
         // Counter direct return
         const res = await returnSaleItemsMutation({
           sessionToken,
-          saleId: order.saleId,
+          saleId: effectiveSaleId,
           items: lines,
           reason: returnReason.trim() || undefined,
         })
@@ -256,7 +216,7 @@ export function OrderActionModal({
         // Waiter request return -> counter must confirm
         await requestReturnMutation({
           sessionToken,
-          saleId: order.saleId,
+          saleId: effectiveSaleId,
           items: lines,
           reason: returnReason.trim() || undefined,
         })
@@ -274,12 +234,12 @@ export function OrderActionModal({
   }
 
   const handleApprovePendingReturn = async () => {
-    if (!order.pendingReturnId) return
+    if (!effectivePendingReturnId) return
     setReturnPending(true)
     try {
       await confirmReturnRequestMutation({
         sessionToken,
-        requestId: order.pendingReturnId,
+        requestId: effectivePendingReturnId,
         approve: true,
       })
       toast.success("Return request approved and applied!")
@@ -328,20 +288,13 @@ export function OrderActionModal({
         {/* Tab Selection */}
         <div className="px-4 pt-3">
           <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="w-full">
-            <TabsList className="grid grid-cols-3 h-10 w-full rounded-xl bg-white border border-zinc-300 p-1">
+            <TabsList className="grid grid-cols-2 h-10 w-full rounded-xl bg-white border border-zinc-300 p-1">
               <TabsTrigger
                 value="wastage"
                 className="rounded-lg text-xs font-bold gap-1.5 data-[state=active]:bg-rose-600 data-[state=active]:text-white"
               >
                 <IconTrash className="size-3.5" />
                 <span>Wastage</span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="transfer"
-                className="rounded-lg text-xs font-bold gap-1.5 data-[state=active]:bg-amber-600 data-[state=active]:text-white"
-              >
-                <IconArrowsExchange className="size-3.5" />
-                <span>Transfer Bill</span>
               </TabsTrigger>
               <TabsTrigger
                 value="return"
@@ -419,113 +372,12 @@ export function OrderActionModal({
              </ScrollList>
             </TabsContent>
 
-            {/* TAB 2: TRANSFER ORDER TO CORRECT BILL */}
-            <TabsContent value="transfer" className="pt-3 pb-2 focus-visible:outline-none">
-             <ScrollList viewportClassName="max-h-[52vh] pr-8">
-             <div className="space-y-3 pb-2">
-              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-700 space-y-1">
-                <p className="font-black flex items-center gap-1.5 text-amber-200">
-                  <IconArrowsExchange className="size-4 text-amber-700" />
-                  Correcting Order to Its Proper Bill
-                </p>
-                <p className="text-[11px] text-amber-700/80 leading-relaxed">
-                  Accidentally placed this order on the wrong bill/table? Select the correct open bill below to move it instantly.
-                </p>
-              </div>
-
-              {/* Search input for target bill */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-bold text-zinc-700">
-                  Select Destination Bill:
-                </Label>
-                <Input
-                  value={searchBill}
-                  onChange={(e) => setSearchBill(e.target.value)}
-                  placeholder="Filter by bill #, customer, table, waiter…"
-                  className="h-9 rounded-xl bg-white border-zinc-300 text-xs font-medium"
-                />
-              </div>
-
-              {/* Destination bills list */}
-              <div className="space-y-1.5">
-                {filteredTransferBills.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-zinc-500 rounded-xl border border-dashed border-zinc-300">
-                    No matching open bills available to receive this order.
-                  </div>
-                ) : (
-                  filteredTransferBills.map((b) => {
-                    const isSelected = targetBillId === b._id
-
-                    return (
-                      <div
-                        key={b._id}
-                        onClick={() => setTargetBillId(b._id)}
-                        className={cn(
-                          "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-xs",
-                          isSelected
-                            ? "border-amber-500 bg-amber-950/30 text-zinc-900"
-                            : "border-zinc-300/80 bg-white/60 hover:border-zinc-300 text-zinc-700",
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className={cn(
-                              "size-4 rounded-full border flex items-center justify-center shrink-0",
-                              isSelected
-                                ? "border-amber-400 bg-amber-500"
-                                : "border-zinc-300",
-                            )}
-                          >
-                            {isSelected ? <div className="size-1.5 rounded-full bg-white" /> : null}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-bold">{b.billNumber}</span>
-                              <span className="font-semibold truncate">
-                                {b.customerName ?? `Table ${b.tableNumber ?? "Tab"}`}
-                              </span>
-                              {b.tableNumber ? (
-                                <Badge variant="outline" className="text-[9px] py-0 text-emerald-700">
-                                  T{b.tableNumber}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <span className="text-[10px] text-zinc-500">
-                              by {b.waiterName} · {b.orderCount} order(s)
-                            </span>
-                          </div>
-                        </div>
-
-                        <span className="font-mono font-bold tabular-nums text-zinc-800 shrink-0">
-                          {formatCents(b.totalCents)}
-                        </span>
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-
-              <Button
-                type="button"
-                onClick={handleTransferSubmit}
-                disabled={!targetBillId || transferPending}
-                className="w-full h-10 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs gap-2 cursor-pointer shadow-md shadow-amber-950"
-              >
-                <IconArrowsExchange className="size-4" />
-                <span>
-                  {transferPending ? "Transferring Order…" : "Transfer to Selected Bill"}
-                </span>
-              </Button>
-             </div>
-             </ScrollList>
-            </TabsContent>
-
-            {/* TAB 3: RETURN / REFUND ORDER */}
+            {/* TAB 2: RETURN / REFUND ORDER */}
             <TabsContent value="return" className="pt-3 pb-2 focus-visible:outline-none">
              <ScrollList viewportClassName="max-h-[52vh] pr-8">
              <div className="space-y-3 pb-2">
               {/* If there is a pending return on this order awaiting counter */}
-              {order.pendingReturnId ? (
+              {effectivePendingReturnId ? (
                 <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-black text-amber-700 flex items-center gap-1.5">

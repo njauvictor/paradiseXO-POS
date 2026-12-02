@@ -19,7 +19,7 @@ import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import { formatCents, formatDateTime } from "#/lib/format"
 import { cn } from "#/lib/utils"
-import { printOrderSlipById } from "#/lib/slipPrint"
+import { printDispatchAndOrderSlipsById } from "#/lib/slipPrint"
 import type {
   PosOrder,
   PosOrderItem,
@@ -158,7 +158,7 @@ export function DispatchQueue({
             itemIds: t.itemIds,
           })
           ok += res.dispatched
-          void printOrderSlipById(convex, t.order._id, sessionToken, "DISPATCH").catch(() => {})
+          void printDispatchAndOrderSlipsById(convex, t.order._id, sessionToken).catch(() => {})
         } catch (cause) {
           toast.error(errorText(cause))
         }

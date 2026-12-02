@@ -1,5 +1,6 @@
 import * as React from "react"
-import { useConvex, useQuery } from "convex/react"
+import { useConvex, useMutation, useQuery } from "convex/react"
+import { toast } from "sonner"
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
@@ -37,10 +38,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "#/lib/utils"
-import { SplitBillDialog } from "#/components/pos/SplitBillDialog"
-import { CombineBillsDialog } from "#/components/pos/CombineBillsDialog"
-import { OrderActionModal } from "#/components/pos/OrderActionModal"
-import type { OrderActionTarget } from "#/components/pos/OrderActionModal"
+import { TransferBillDialog } from "#/components/pos/TransferBillDialog"
+import {
+  OrderItemActionDialog,
+  type OrderItemActionOrder,
+  type OrderItemActionTarget,
+} from "#/components/pos/OrderItemActionDialog"
 
 const EVENT_META: Record<
   string,
@@ -116,6 +119,26 @@ const EVENT_META: Record<
     chip: "border-indigo-500/50 bg-indigo-500/20 text-indigo-700",
     label: "Bills combined",
   },
+  bill_transfer_requested: {
+    icon: IconArrowsExchange,
+    chip: "border-amber-500/50 bg-amber-500/20 text-amber-700",
+    label: "Transfer requested",
+  },
+  bill_transfer_accepted: {
+    icon: IconCheck,
+    chip: "border-emerald-500/50 bg-emerald-500/20 text-emerald-700",
+    label: "Transfer confirmed",
+  },
+  bill_transfer_rejected: {
+    icon: IconX,
+    chip: "border-rose-500/50 bg-rose-500/20 text-rose-700",
+    label: "Transfer declined",
+  },
+  bill_transfer_cancelled: {
+    icon: IconBan,
+    chip: "border-zinc-300 bg-zinc-100 text-zinc-600",
+    label: "Transfer cancelled",
+  },
   return_requested: {
     icon: IconRotate,
     chip: "border-amber-500/50 bg-amber-500/20 text-amber-700",
@@ -171,6 +194,11 @@ interface PosBillCardProps {
   onNewOrderToBill?: (billId: Id<"bills">) => void
   onRequestPayment?: () => void
   pendingCents?: number
+  pendingTransfer?: {
+    _id: Id<"billTransfers">
+    toWaiterName: string
+    fromWaiterName: string
+  }
   allBills?: PosBill[]
 }
 
@@ -183,19 +211,21 @@ export function PosBillCard({
   onNewOrderToBill,
   onRequestPayment,
   pendingCents = 0,
-  allBills = [],
+  pendingTransfer,
 }: PosBillCardProps) {
   const convex = useConvex()
   const [wideModalOpen, setWideModalOpen] = React.useState(false)
   const isDetailsOpen = wideModalOpen || expanded
 
-  // Split / Combine / OrderAction dialog state
-  const [splitOpen, setSplitOpen] = React.useState(false)
-  const [combineOpen, setCombineOpen] = React.useState(false)
-  const [orderAction, setOrderAction] = React.useState<OrderActionTarget | null>(null)
-  const [orderActionInitialTab, setOrderActionInitialTab] = React.useState<
-    "wastage" | "transfer" | "return"
-  >("wastage")
+  // Transfer / per-item action dialog state
+  const [transferOpen, setTransferOpen] = React.useState(false)
+  const [cancellingTransfer, setCancellingTransfer] = React.useState(false)
+  const cancelBillTransfer = useMutation(api.bills.cancelBillTransfer)
+  const [itemAction, setItemAction] = React.useState<{
+    mode: "waste" | "return" | "cancel"
+    item: OrderItemActionTarget
+    order: OrderItemActionOrder
+  } | null>(null)
 
   const operator = React.useMemo(() => getPosOperator(), [])
   const canConfirmReturnDirectly = ["counter", "supervisor", "manager", "admin", "super-admin"].includes(
@@ -213,33 +243,37 @@ export function PosBillCard({
   const isSettled = bill.status === "closed" || (bill.totalCents > 0 && remaining <= 0 && pendingCents === 0)
   const hasPending = pendingCents > 0
 
-  // Helper: open an order action modal
-  function openOrderAction(
+  // Helper: open the per-item action dialog (waste / return / cancel)
+  function openItemAction(
     o: PosBillDetails["orders"][number],
-    tab: "wastage" | "transfer" | "return",
+    item: PosBillDetails["orders"][number]["items"][number],
+    mode: "waste" | "return" | "cancel",
   ) {
-    setOrderAction({
-      _id: o._id,
-      orderNumber: o.orderNumber,
-      status: o.status,
-      totalCents: o.totalCents,
-      billId: bill._id,
-      billNumber: bill.billNumber,
-      tableNumber: bill.tableNumber,
-      customerName: bill.customerName,
-      waiterName: o.waiterName,
-      saleId: o.saleId,
-      pendingReturnId: o.pendingReturnId,
-      items: o.items,
+    setItemAction({
+      mode,
+      item: {
+        _id: item._id,
+        productName: item.productName,
+        unitPriceCents: item.unitPriceCents,
+        quantity: item.quantity,
+        returnedQty: item.returnedQty,
+        soldAsShots: item.soldAsShots,
+        status: item.status,
+      },
+      order: {
+        _id: o._id,
+        orderNumber: o.orderNumber,
+        status: o.status,
+        saleId: o.saleId,
+      },
     })
-    setOrderActionInitialTab(tab)
   }
 
   return (
     <>
       <div
         className={cn(
-          "flex flex-col rounded-2xl border border-orange-500/60 bg-orange-500/10 transition-all duration-200 shadow-xl hover:bg-emerald-500/10 hover:border-emerald-500 hover:shadow-2xl hover:-translate-y-0.5",
+          "flex flex-col rounded-xl border border-orange-500/60 bg-orange-500/10 transition-all duration-200 shadow-xl hover:bg-emerald-500/10 hover:border-emerald-500 hover:shadow-2xl hover:-translate-y-0.5",
         )}
       >
         {/* Bill Card Summary Header */}
@@ -249,23 +283,26 @@ export function PosBillCard({
             setWideModalOpen(true)
             onToggle()
           }}
-          className="flex w-full cursor-pointer items-start justify-between gap-4 p-5 text-left"
+          className="flex w-full cursor-pointer items-start justify-between gap-3 sm:gap-4 p-3.5 sm:p-5 text-left"
         >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <span className="truncate text-2xl font-black tracking-tight text-emerald-700">
+              <span className="truncate text-lg sm:text-2xl font-black tracking-tight text-emerald-700">
                 {bill.customerName ??
                   (bill.tableNumber
-                    ? `Table ${bill.tableNumber}${bill.section ? ` · ${bill.section}` : ""}`
+                    ? `Table ${bill.tableNumber}${bill.tableName ? ` · ${bill.tableName}` : ""}${bill.section ? ` · ${bill.section}` : ""}`
                     : bill.type.replace("_", " ").toUpperCase())}
               </span>
             </div>
 
             {bill.customerName && bill.tableNumber ? (
-              <div className="mt-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-lg font-black text-emerald-700">
-                <span className="shrink-0">T{bill.tableNumber}</span>
+              <div className="mt-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-sm sm:text-lg font-black text-emerald-700">
+                <span className="shrink-0">
+                  Table {bill.tableNumber}
+                  {bill.tableName ? ` · ${bill.tableName}` : ""}
+                </span>
                 {bill.section ? (
-                  <span className="truncate font-bold text-emerald-600/80">
+                  <span className="font-bold text-emerald-600/80">
                     · {bill.section}
                   </span>
                 ) : null}
@@ -297,6 +334,14 @@ export function PosBillCard({
               >
                 {isSettled ? "Settled" : hasPending ? "Approval Pending" : "Unpaid"}
               </Badge>
+              {pendingTransfer ? (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-black uppercase tracking-wider border-amber-500/50 bg-amber-500/15 text-amber-800"
+                >
+                  Transfer → {pendingTransfer.toWaiterName}
+                </Badge>
+              ) : null}
             </div>
 
             <div className="mt-2.5 flex items-center gap-2 text-[11px] font-bold text-zinc-500">
@@ -312,7 +357,7 @@ export function PosBillCard({
 
           {/* Right Financials */}
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="text-xl font-black tabular-nums text-zinc-900">
+            <span className="text-md font-black tabular-nums text-zinc-900">
               {formatCents(bill.totalCents)}
             </span>
             {bill.paidCents > 0 ? (
@@ -335,7 +380,7 @@ export function PosBillCard({
         </button>
 
         {/* Actions — view/print as small icons, add-order & settle as mains */}
-        <div className="flex items-center gap-2.5 px-5 pb-4 pt-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 px-3.5 sm:px-5 pb-3.5 sm:pb-4 pt-0">
           <button
             type="button"
             onClick={() => setWideModalOpen(true)}
@@ -344,18 +389,20 @@ export function PosBillCard({
           >
             <IconMaximize className="size-4" />
           </button>
-          <button
-            type="button"
-            title="Print bill"
-            onClick={() =>
-              void printBillSlipById(convex, bill._id, sessionToken, "bill").catch(
-                () => {},
-              )
-            }
-            className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-zinc-300 bg-zinc-100 text-zinc-600 transition-colors hover:bg-zinc-200 hover:text-zinc-900"
-          >
-            <IconPrinter className="size-4" />
-          </button>
+          {operator?.role !== "waiter" ? (
+            <button
+              type="button"
+              title="Print bill"
+              onClick={() =>
+                void printBillSlipById(convex, bill._id, sessionToken, "bill").catch(
+                  () => {},
+                )
+              }
+              className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-zinc-300 bg-zinc-100 text-zinc-600 transition-colors hover:bg-zinc-200 hover:text-zinc-900"
+            >
+              <IconPrinter className="size-4" />
+            </button>
+          ) : null}
           {onNewOrderToBill ? (
             <Button
               size="sm"
@@ -389,27 +436,69 @@ export function PosBillCard({
           onClick={() => setWideModalOpen(false)}
         >
           <div
-            className="relative flex flex-col w-full max-w-5xl max-h-[92vh] rounded-3xl border border-zinc-300 bg-zinc-50 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+            className="relative flex flex-col w-full max-w-4xl max-h-[94dvh] rounded-2xl sm:rounded-3xl border border-zinc-300 bg-zinc-50 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Wide Card Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-zinc-300/80 bg-white/70 p-4 sm:p-6">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-xl sm:text-2xl font-black text-zinc-900 tracking-tight truncate">
-                    {bill.customerName ??
-                      (bill.tableNumber
-                        ? `Table ${bill.tableNumber}${bill.section ? ` · ${bill.section}` : ""}`
-                        : bill.type.replace("_", " ").toUpperCase())}
-                  </h2>
-                  {bill.tableNumber ? (
-                    <span className="flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-800 border border-zinc-300">
-                      <IconArmchair className="size-3.5 text-emerald-700" /> T{bill.tableNumber}
+            {/* Clean Responsive Header */}
+            <div className="flex flex-col gap-2.5 border-b border-zinc-300/80 bg-white p-3.5 sm:p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg sm:text-2xl font-black text-zinc-900 tracking-tight truncate">
+                      {bill.customerName ??
+                        (bill.tableNumber
+                          ? `Table ${bill.tableNumber}${bill.tableName ? ` · ${bill.tableName}` : ""}${bill.section ? ` · ${bill.section}` : ""}`
+                          : bill.type.replace("_", " ").toUpperCase())}
+                    </h2>
+                    {bill.customerName && bill.tableNumber ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-bold text-zinc-700 border border-zinc-300">
+                        <IconArmchair className="size-3.5 text-emerald-700" /> T{bill.tableNumber}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-zinc-500">
+                    <span className="font-mono text-zinc-700">{bill.billNumber}</span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <IconUser className="size-3" /> {bill.waiterName}
                     </span>
-                  ) : null}
+                    <span>·</span>
+                    <span>{formatDateTime(bill._creationTime)}</span>
+                  </p>
                 </div>
 
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {operator?.role !== "waiter" ? (
+                    <button
+                      type="button"
+                      title="Print bill slip"
+                      onClick={() => {
+                        if (details != null) {
+                          printBillSlip(details)
+                        } else {
+                          void printBillSlipById(convex, bill._id, sessionToken, "bill").catch(
+                            () => {},
+                          )
+                        }
+                      }}
+                      className="size-9 flex items-center justify-center rounded-xl bg-zinc-50 border border-zinc-300 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer transition-colors"
+                    >
+                      <IconPrinter className="size-4" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setWideModalOpen(false)}
+                    className="size-9 flex items-center justify-center rounded-xl bg-zinc-50 border border-zinc-300 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer transition-colors"
+                    title="Close Details"
+                  >
+                    <IconX className="size-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-100">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Badge
                     variant="outline"
                     className={cn(
@@ -434,76 +523,44 @@ export function PosBillCard({
                   >
                     {isSettled ? "Settled" : hasPending ? "Approval Pending" : "Unpaid"}
                   </Badge>
-                  <span className="text-zinc-600">·</span>
-                  <span className="font-mono text-zinc-700 text-xs font-bold">{bill.billNumber}</span>
-                  <span className="text-zinc-600">·</span>
-                  <span className="text-xs text-zinc-600 flex items-center gap-1">
-                    <IconUser className="size-3.5 text-zinc-500" /> {bill.waiterName}
-                  </span>
-                  <span className="text-zinc-600">·</span>
-                  <span className="text-xs text-zinc-600">{bill.orderCount} order(s)</span>
-                  <span className="text-zinc-600">·</span>
-                  <span className="text-xs text-zinc-600">{formatDateTime(bill._creationTime)}</span>
+                  {pendingTransfer ? (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] font-black uppercase tracking-wider border-amber-500/50 bg-amber-500/15 text-amber-800"
+                    >
+                      Transfer → {pendingTransfer.toWaiterName} (awaiting confirmation)
+                    </Badge>
+                  ) : null}
                 </div>
 
-                {bill.customerNote ? (
-                  <p className="mt-2 text-xs italic text-zinc-600 bg-white/60 p-2 rounded-lg border border-zinc-300/80">
-                    "{bill.customerNote}"
-                  </p>
-                ) : null}
-              </div>
-
-              {/* Right: Big Financials & Close Button */}
-              <div className="flex items-start gap-4 shrink-0">
-                <div className="flex flex-col items-end text-right">
-                  <span className="text-2xl font-black font-mono tabular-nums text-zinc-900">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <span className="text-lg sm:text-xl font-black font-mono tabular-nums text-zinc-900">
                     {formatCents(bill.totalCents)}
                   </span>
                   {bill.paidCents > 0 ? (
                     <span className="text-xs font-bold text-emerald-700">
-                      Paid: {formatCents(bill.paidCents)}
+                      Paid {formatCents(bill.paidCents)}
                     </span>
                   ) : null}
                   {remaining > 0 ? (
                     <span className="text-xs font-black font-mono text-rose-700">
-                      Due: {formatCents(remaining)}
+                      Due {formatCents(remaining)}
                     </span>
                   ) : null}
                   {pendingCents > 0 ? (
-                    <span className="flex items-center gap-1 text-xs font-bold text-amber-700">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
                       <IconClock className="size-3" />
                       {formatCents(pendingCents)} pending
                     </span>
                   ) : null}
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    title="Print bill slip"
-                    onClick={() => {
-                      if (details != null) {
-                        printBillSlip(details)
-                      } else {
-                        void printBillSlipById(convex, bill._id, sessionToken, "bill").catch(
-                          () => {},
-                        )
-                      }
-                    }}
-                    className="size-9 flex items-center justify-center rounded-xl bg-white border border-zinc-300 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer transition-colors shadow-sm"
-                  >
-                    <IconPrinter className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWideModalOpen(false)}
-                    className="size-9 flex items-center justify-center rounded-xl bg-white border border-zinc-300 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer transition-colors shadow-sm"
-                    title="Close Details"
-                  >
-                    <IconX className="size-5" />
-                  </button>
-                </div>
               </div>
+
+              {bill.customerNote ? (
+                <p className="text-xs italic text-zinc-600 bg-zinc-50 px-2.5 py-1.5 rounded-lg border border-zinc-200">
+                  "{bill.customerNote}"
+                </p>
+              ) : null}
             </div>
 
             {/* Wide Card Scrollable Content */}
@@ -520,7 +577,7 @@ export function PosBillCard({
                     <TabsTrigger value="orders" className="rounded-lg text-xs font-bold">
                       Orders &amp; Items ({details.orders.length})
                     </TabsTrigger>
-                    <TabsTrigger value="history" className="rounded-lg text-xs font-bold gap-1.5">
+                    <TabsTrigger value="history" className="rounded-lg text-xs font-bold text-zinc-500 gap-1.5">
                       <IconHistory className="size-3.5" />
                       Audit Trail ({details.events?.length ?? 0})
                     </TabsTrigger>
@@ -530,96 +587,106 @@ export function PosBillCard({
                   <TabsContent value="orders" className="space-y-1">
                     {details.orders.map((o) => (
                       <div key={o._id} className="border-b border-zinc-200 py-3 last:border-b-0">
-                        {/* Order row: info + actions + total on one line */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                          <span className={cn("size-2.5 shrink-0 rounded-full", ORDER_DOT[o.status] ?? "bg-zinc-400")} />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWideModalOpen(false)
-                              onOpenOrder?.(o._id)
-                            }}
-                            className="text-sm font-black text-zinc-900 hover:text-emerald-700 hover:underline cursor-pointer"
-                          >
-                            {o.orderNumber}
-                          </button>
-                          <span className="text-xs text-zinc-500">by {o.waiterName}</span>
-                          <Badge variant="outline" className="text-[9px] font-black uppercase text-zinc-500">
-                            {o.status}
-                          </Badge>
+                        {/* Order row: info + total on top, actions cleanly aligned */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className={cn("size-2.5 shrink-0 rounded-full", ORDER_DOT[o.status] ?? "bg-zinc-400")} />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWideModalOpen(false)
+                                onOpenOrder?.(o._id)
+                              }}
+                              className="text-sm font-black text-zinc-900 hover:text-emerald-700 hover:underline cursor-pointer"
+                            >
+                              {o.orderNumber}
+                            </button>
+                            <Badge variant="outline" className="text-[9px] font-black uppercase text-zinc-500">
+                              {o.status}
+                            </Badge>
+                            {o.waiterName !== bill.waiterName ? (
+                              <span className="text-xs text-zinc-500">· {o.waiterName}</span>
+                            ) : null}
+                          </div>
 
-                          {/* Actions — same row */}
-                          {o.status !== "cancelled" ? (
-                            <span className="ml-auto flex items-center gap-1.5">
-                              {["open", "sent", "dispatched"].includes(o.status) ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openOrderAction(o, "wastage")}
-                                  className="flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
-                                >
-                                  <IconAlertTriangle className="size-3" />
-                                  Wastage
-                                </button>
-                              ) : null}
-                              {["open", "sent", "dispatched"].includes(o.status) ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openOrderAction(o, "transfer")}
-                                  className="flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-bold text-amber-700 hover:bg-amber-50"
-                                >
-                                  <IconArrowsExchange className="size-3" />
-                                  Transfer
-                                </button>
-                              ) : null}
-                              {o.status === "dispatched" ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openOrderAction(o, "return")}
-                                  className={cn(
-                                    "flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-bold",
-                                    o.pendingReturnId
-                                      ? "text-amber-700 hover:bg-amber-50"
-                                      : "text-sky-700 hover:bg-sky-50",
-                                  )}
-                                >
-                                  <IconRotate className="size-3" />
-                                  {o.pendingReturnId ? "Return (pending)" : "Return"}
-                                </button>
-                              ) : null}
-                              <span className="pl-1 text-sm font-black font-mono tabular-nums text-zinc-900">
-                                {formatCents(o.totalCents)}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="ml-auto text-sm font-black font-mono tabular-nums text-zinc-900">
-                              {formatCents(o.totalCents)}
-                            </span>
-                          )}
+                          <span className="text-sm font-black font-mono tabular-nums text-zinc-900">
+                            {formatCents(o.totalCents)}
+                          </span>
                         </div>
 
-                        {/* Items — plain rows, no card */}
+                        {/* Items — one row each: qty · name · price · waste/return/cancel icons */}
                         {o.items.length > 0 ? (
                           <div className="mt-1.5 space-y-1 pl-5 text-xs">
-                            {o.items.map((item) => (
-                              <div key={item._id} className="flex justify-between items-center text-zinc-700">
-                                <span className="font-medium">
-                                  <strong className="mr-1 text-zinc-900">{item.quantity}</strong>
-                                  {item.soldAsShots ? (
-                                    <span className="mr-1 font-bold text-emerald-700">shot(s)</span>
-                                  ) : (
-                                    <span className="mr-1 text-zinc-500">x</span>
+                            {o.items.map((item) => {
+                              const cancelled = item.status === "cancelled"
+                              const returnable =
+                                (o.status === "dispatched" || o.status === "closed") &&
+                                o.saleId !== undefined &&
+                                item.quantity - (item.returnedQty ?? 0) > 0
+                              const cancellable =
+                                (o.status === "open" || o.status === "sent") &&
+                                item.status !== "served"
+                              const wastable =
+                                o.status !== "cancelled" && o.status !== "closed"
+                              return (
+                                <div
+                                  key={item._id}
+                                  className={cn(
+                                    "flex items-center justify-between gap-2",
+                                    cancelled && "opacity-50",
                                   )}
-                                  {item.productName}
-                                  {item.note ? <span className="ml-1 italic text-zinc-500">({item.note})</span> : null}
-                                  {item.returnedQty ? (
-                                    <span className="ml-1 text-rose-700">(returned: {item.returnedQty})</span>
-                                  ) : null}
-                                </span>
-                                <span className="font-mono tabular-nums text-zinc-500">
-                                  {formatCents(item.unitPriceCents * item.quantity)}
-                                </span>
-                              </div>
-                            ))}
+                                >
+                                  <span className={cn("font-medium min-w-0", cancelled && "line-through")}>
+                                    <strong className="mr-1 text-zinc-900">{item.quantity}</strong>
+                                    {item.soldAsShots ? (
+                                      <span className="mr-1 font-bold text-emerald-700">shot(s)</span>
+                                    ) : (
+                                      <span className="mr-1 text-zinc-500">x</span>
+                                    )}
+                                    {item.productName}
+                                    {item.note ? <span className="ml-1 italic text-zinc-500">({item.note})</span> : null}
+                                    {item.returnedQty ? (
+                                      <span className="ml-1 text-rose-700">(returned: {item.returnedQty})</span>
+                                    ) : null}
+                                  </span>
+                                  <span className="flex shrink-0 items-center gap-1">
+                                    {!cancelled && wastable ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => openItemAction(o, item, "waste")}
+                                        title="Wastage"
+                                        className="flex size-6 cursor-pointer items-center justify-center rounded-md border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100"
+                                      >
+                                        <IconAlertTriangle className="size-3.5" />
+                                      </button>
+                                    ) : null}
+                                    {!cancelled && returnable ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => openItemAction(o, item, "return")}
+                                        title="Return"
+                                        className="flex size-6 cursor-pointer items-center justify-center rounded-md border border-sky-200 bg-sky-50/70 text-sky-700 hover:bg-sky-100"
+                                      >
+                                        <IconRotate className="size-3.5" />
+                                      </button>
+                                    ) : null}
+                                    {!cancelled && cancellable ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => openItemAction(o, item, "cancel")}
+                                        title="Cancel item"
+                                        className="flex size-6 cursor-pointer items-center justify-center rounded-md border border-zinc-300 bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                                      >
+                                        <IconX className="size-3.5" />
+                                      </button>
+                                    ) : null}
+                                    <span className="w-16 text-right font-mono tabular-nums text-zinc-500">
+                                      {formatCents(item.unitPriceCents * item.quantity)}
+                                    </span>
+                                  </span>
+                                </div>
+                              )
+                            })}
                           </div>
                         ) : null}
                       </div>
@@ -689,7 +756,7 @@ export function PosBillCard({
             </div>
 
             {/* Wide Card Action Footer */}
-            <div className="flex items-center justify-between gap-3 border-t border-zinc-300 bg-white/80 p-3 sm:p-4">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 border-t border-zinc-300 bg-white/90 p-3 sm:p-4">
               <Button
                 variant="outline"
                 size="sm"
@@ -701,30 +768,45 @@ export function PosBillCard({
               </Button>
 
               <div className="flex flex-wrap items-center gap-2">
-                {/* Split Bill — open bills only */}
+                {/* Transfer Bill to another waiter (requires confirmation) */}
                 {bill.status === "open" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSplitOpen(true)}
-                    className="h-10 px-3 rounded-xl border-sky-500/30 bg-zinc-100 hover:bg-sky-900/40 text-sky-700 font-black text-xs gap-1.5 cursor-pointer"
-                  >
-                    <IconScissors className="size-3.5" />
-                    Split Bill
-                  </Button>
-                ) : null}
-
-                {/* Combine Bills — open bills only */}
-                {bill.status === "open" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setCombineOpen(true)}
-                    className="h-10 px-3 rounded-xl border-indigo-500/30 bg-zinc-100 hover:bg-indigo-900/40 text-indigo-700 font-black text-xs gap-1.5 cursor-pointer"
-                  >
-                    <IconArrowsJoin2 className="size-3.5" />
-                    Combine
-                  </Button>
+                  pendingTransfer ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={cancellingTransfer}
+                      onClick={async () => {
+                        setCancellingTransfer(true)
+                        try {
+                          await cancelBillTransfer({
+                            sessionToken,
+                            transferId: pendingTransfer._id,
+                          })
+                          toast.success("Bill transfer cancelled")
+                        } catch (err) {
+                          toast.error(
+                            err instanceof Error ? err.message : "Failed to cancel transfer",
+                          )
+                        } finally {
+                          setCancellingTransfer(false)
+                        }
+                      }}
+                      className="h-10 px-3 rounded-xl border-amber-500/40 bg-amber-50 hover:bg-amber-100 text-amber-800 font-black text-xs gap-1.5 cursor-pointer"
+                    >
+                      <IconX className="size-3.5" />
+                      {cancellingTransfer ? "Cancelling…" : "Cancel Transfer"}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setTransferOpen(true)}
+                      className="h-10 px-3 rounded-xl border-amber-500/40 bg-amber-50 hover:bg-amber-100 text-amber-800 font-black text-xs gap-1.5 cursor-pointer"
+                    >
+                      <IconArrowsExchange className="size-3.5" />
+                      Transfer Bill
+                    </Button>
+                  )
                 ) : null}
 
                 {onNewOrderToBill && bill.status === "open" ? (
@@ -762,46 +844,25 @@ export function PosBillCard({
         </div>
       ) : null}
 
-      {/* Split Bill Dialog */}
-      <SplitBillDialog
-        open={splitOpen}
-        onOpenChange={setSplitOpen}
-        initialBill={bill}
-        allBills={allBills}
+      {/* Transfer Bill Dialog */}
+      <TransferBillDialog
+        open={transferOpen}
+        onOpenChange={setTransferOpen}
+        bill={bill}
         sessionToken={sessionToken}
-        onSuccess={() => {
-          setSplitOpen(false)
-          setWideModalOpen(false)
-        }}
       />
 
-      {/* Combine Bills Dialog */}
-      <CombineBillsDialog
-        open={combineOpen}
-        onOpenChange={setCombineOpen}
-        initialTargetBill={bill}
-        allBills={allBills}
-        sessionToken={sessionToken}
-        onSuccess={() => {
-          setCombineOpen(false)
-          setWideModalOpen(false)
-        }}
-      />
-
-      {/* Order Action Modal (Wastage / Transfer / Return) */}
-      <OrderActionModal
-        open={orderAction !== null}
+      {/* Per-item action dialog (waste / return / cancel) */}
+      <OrderItemActionDialog
+        open={itemAction !== null}
         onOpenChange={(o) => {
-          if (!o) setOrderAction(null)
+          if (!o) setItemAction(null)
         }}
-        order={orderAction}
-        initialTab={orderActionInitialTab}
+        mode={itemAction?.mode ?? "waste"}
+        item={itemAction?.item ?? null}
+        order={itemAction?.order ?? null}
         sessionToken={sessionToken}
         canConfirmReturnDirectly={canConfirmReturnDirectly}
-        allBills={allBills}
-        onSuccess={() => {
-          setOrderAction(null)
-        }}
       />
     </>
   )

@@ -510,7 +510,8 @@ export default defineSchema({
     // items_changed, discount_set, order_cancelled, return_requested,
     // return_applied, return_rejected, order_adjusted, refund_issued,
     // sale_voided, payment_requested, payment_received, payment_confirmed,
-    // bill_updated, bill_closed, bill_reopened
+    // bill_updated, bill_closed, bill_reopened, bill_transfer_requested,
+    // bill_transfer_accepted, bill_transfer_rejected, bill_transfer_cancelled
     type: v.string(),
     actorStaffId: v.optional(v.id("staffAccounts")),
     actorName: v.string(), // snapshot — survives staff renames/deletion
@@ -520,6 +521,26 @@ export default defineSchema({
   })
     .index("by_bill", ["billId"])
     .index("by_bill_at", ["billId", "at"]),
+
+  billTransfers: defineTable({
+    billId: v.id("bills"),
+    fromStaffId: v.id("staffAccounts"),
+    fromWaiterName: v.string(),
+    toStaffId: v.id("staffAccounts"),
+    toWaiterName: v.string(),
+    reason: v.optional(v.string()),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("accepted"),
+      v.literal("rejected"),
+      v.literal("cancelled"),
+    ),
+    requestedAt: v.number(),
+    respondedAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_bill_status", ["billId", "status"])
+    .index("by_to_staff_status", ["toStaffId", "status"]),
 
   orders: defineTable(orderValidator)
     .index("by_status", ["status"])

@@ -49,6 +49,7 @@ const billView = v.object({
   type: orderTypeValidator,
   tableId: v.optional(v.id("tables")),
   tableNumber: v.optional(v.string()),
+  tableName: v.optional(v.string()),
   section: v.optional(v.string()),
   customerName: v.optional(v.string()),
   customerNote: v.optional(v.string()),
@@ -184,8 +185,13 @@ async function toBillView(ctx: QueryCtx, bill: Doc<"bills">) {
     payableCents += money.payableCents;
   }
   const waiter = await ctx.db.get("staffAccounts", bill.openedByStaffId);
+  const table =
+    bill.tableId !== undefined
+      ? await ctx.db.get("tables", bill.tableId)
+      : null;
   return {
     ...bill,
+    tableName: table?.name,
     openedByRole: waiter?.role,
     waiterName: waiter?.displayName ?? waiter?.username ?? "?",
     orderCount: live.length,
@@ -1656,5 +1662,284 @@ export const backfillBillEvents = internalMutation({
       }
     }
     return { bills: bills.length, events: eventCount };
+  },
+});
+
+const billTransferStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("accepted"),
+  v.literal("rejected"),
+  v.literal("cancelled"),
+);
+
+// Active waiters list so a bill can be transferred to another waiter.
+export const listActiveWaiters = query({
+  args: { sessionToken: v.optional(v.string()) },
+  returns: v.array(
+    v.object({
+      _id: v.id("staffAccounts"),
+      displayName: v.string(),
+      username: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, BILL_ROLES);
+    const staff = await ctx.db.query("staffAccounts").collect();
+    return staff
+      .filter((s) => s.status !== "disabled" && s.role === "waiter")
+      .map((s) => ({
+        _id: s._id,
+        displayName: s.displayName,
+        username: s.username,
+      }));
+  },
+});
+
+// Request a bill transfer to another waiter — the target waiter must confirm it.
+export const requestBillTransfer = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    billId: v.id("bills"),
+    toStaffId: v.id("staffAccounts"),
+    reason: v.optional(v.string()),
+  },
+  returns: v.id("billTransfers"),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, BILL_ROLES);
+    const bill = await ctx.db.get("bills", args.billId);
+    if (!bill) throw new ConvexError("Bill not found");
+    requireBillAccess(actor, bill);
+    if (bill.status !== "open") {
+      throw new ConvexError("Only open bills can be transferred");
+    }
+    if (bill.openedByStaffId === args.toStaffId) {
+      throw new ConvexError("Bill is already assigned to this waiter");
+    }
+
+    const toStaff = await ctx.db.get("staffAccounts", args.toStaffId);
+    if (!toStaff || toStaff.status === "disabled" || toStaff.role !== "waiter") {
+      throw new ConvexError("Target waiter is not active");
+    }
+
+    const existingPending = await ctx.db
+      .query("billTransfers")
+      .withIndex("by_bill_status", (q) =>
+        q.eq("billId", args.billId).eq("status", "pending"),
+      )
+      .first();
+    if (existingPending) {
+      throw new ConvexError(
+        `A transfer to ${existingPending.toWaiterName} is already pending`,
+      );
+    }
+
+    const fromStaff = await ctx.db.get("staffAccounts", bill.openedByStaffId);
+    const fromWaiterName =
+      fromStaff?.displayName ?? fromStaff?.username ?? actor.staff.displayName;
+    const toWaiterName = toStaff.displayName ?? toStaff.username;
+    const reason = args.reason?.trim() || undefined;
+
+    const transferId = await ctx.db.insert("billTransfers", {
+      billId: args.billId,
+      fromStaffId: actor.staff._id,
+      fromWaiterName,
+      toStaffId: toStaff._id,
+      toWaiterName,
+      reason,
+      status: "pending",
+      requestedAt: Date.now(),
+    });
+
+    await logBillEvent(ctx, {
+      billId: args.billId,
+      type: "bill_transfer_requested",
+      staffId: actor.staff._id,
+      summary: `Transfer to ${toWaiterName} requested${reason ? ` (${reason})` : ""}`,
+    });
+
+    return transferId;
+  },
+});
+
+// Incoming pending bill transfers waiting for the signed-in waiter to confirm.
+export const listMyPendingBillTransfers = query({
+  args: { sessionToken: v.optional(v.string()) },
+  returns: v.array(
+    v.object({
+      _id: v.id("billTransfers"),
+      billId: v.id("bills"),
+      billNumber: v.string(),
+      tableNumber: v.optional(v.string()),
+      customerName: v.optional(v.string()),
+      fromWaiterName: v.string(),
+      toWaiterName: v.string(),
+      reason: v.optional(v.string()),
+      totalCents: v.number(),
+      paidCents: v.number(),
+      orderCount: v.number(),
+      requestedAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, BILL_ROLES);
+    const pending = await ctx.db
+      .query("billTransfers")
+      .withIndex("by_to_staff_status", (q) =>
+        q.eq("toStaffId", actor.staff._id).eq("status", "pending"),
+      )
+      .take(50);
+
+    const out = [];
+    for (const t of pending) {
+      const bill = await ctx.db.get("bills", t.billId);
+      if (!bill || bill.status !== "open") continue;
+      const view = await toBillView(ctx, bill);
+      out.push({
+        _id: t._id,
+        billId: t.billId,
+        billNumber: view.billNumber,
+        tableNumber: view.tableNumber,
+        customerName: view.customerName,
+        fromWaiterName: t.fromWaiterName,
+        toWaiterName: t.toWaiterName,
+        reason: t.reason,
+        totalCents: view.totalCents,
+        paidCents: view.paidCents,
+        orderCount: view.orderCount,
+        requestedAt: t.requestedAt,
+      });
+    }
+    return out;
+  },
+});
+
+// Pending transfers indexed by bill so bill cards can show pending status / cancel.
+export const listPendingBillTransfers = query({
+  args: { sessionToken: v.optional(v.string()) },
+  returns: v.array(
+    v.object({
+      _id: v.id("billTransfers"),
+      billId: v.id("bills"),
+      fromStaffId: v.id("staffAccounts"),
+      fromWaiterName: v.string(),
+      toStaffId: v.id("staffAccounts"),
+      toWaiterName: v.string(),
+      status: billTransferStatusValidator,
+      requestedAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, BILL_ROLES);
+    const pending = await ctx.db
+      .query("billTransfers")
+      .withIndex("by_status", (q) => q.eq("status", "pending"))
+      .take(100);
+    return pending.map((t) => ({
+      _id: t._id,
+      billId: t.billId,
+      fromStaffId: t.fromStaffId,
+      fromWaiterName: t.fromWaiterName,
+      toStaffId: t.toStaffId,
+      toWaiterName: t.toWaiterName,
+      status: t.status,
+      requestedAt: t.requestedAt,
+    }));
+  },
+});
+
+// Selected waiter confirms or declines a pending bill transfer.
+export const respondBillTransfer = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    transferId: v.id("billTransfers"),
+    accept: v.boolean(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, BILL_ROLES);
+    const transfer = await ctx.db.get("billTransfers", args.transferId);
+    if (!transfer) throw new ConvexError("Transfer request not found");
+    if (transfer.status !== "pending") {
+      throw new ConvexError("Transfer request is no longer pending");
+    }
+    if (transfer.toStaffId !== actor.staff._id) {
+      throw new ConvexError(
+        `Only ${transfer.toWaiterName} can confirm this bill transfer`,
+      );
+    }
+
+    const bill = await ctx.db.get("bills", transfer.billId);
+    if (!bill) throw new ConvexError("Bill not found");
+
+    const now = Date.now();
+    if (args.accept) {
+      if (bill.status !== "open") {
+        throw new ConvexError("This bill is already closed");
+      }
+      await ctx.db.patch("bills", bill._id, {
+        openedByStaffId: transfer.toStaffId,
+      });
+      await ctx.db.patch("billTransfers", transfer._id, {
+        status: "accepted",
+        respondedAt: now,
+      });
+      await logBillEvent(ctx, {
+        billId: bill._id,
+        type: "bill_transfer_accepted",
+        staffId: actor.staff._id,
+        summary: `Bill transferred to ${transfer.toWaiterName} (confirmed)`,
+      });
+    } else {
+      await ctx.db.patch("billTransfers", transfer._id, {
+        status: "rejected",
+        respondedAt: now,
+      });
+      await logBillEvent(ctx, {
+        billId: bill._id,
+        type: "bill_transfer_rejected",
+        staffId: actor.staff._id,
+        summary: `Transfer to ${transfer.toWaiterName} declined`,
+      });
+    }
+    return null;
+  },
+});
+
+// Cancel an outgoing pending bill transfer before the target waiter responds.
+export const cancelBillTransfer = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    transferId: v.id("billTransfers"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, BILL_ROLES);
+    const transfer = await ctx.db.get("billTransfers", args.transferId);
+    if (!transfer) throw new ConvexError("Transfer request not found");
+    if (transfer.status !== "pending") {
+      throw new ConvexError("Transfer request is no longer pending");
+    }
+    const bill = await ctx.db.get("bills", transfer.billId);
+    if (bill) requireBillAccess(actor, bill);
+
+    await ctx.db.patch("billTransfers", transfer._id, {
+      status: "cancelled",
+      respondedAt: Date.now(),
+    });
+    if (bill) {
+      await logBillEvent(ctx, {
+        billId: bill._id,
+        type: "bill_transfer_cancelled",
+        staffId: actor.staff._id,
+        summary: `Transfer to ${transfer.toWaiterName} cancelled`,
+      });
+    }
+    return null;
   },
 });

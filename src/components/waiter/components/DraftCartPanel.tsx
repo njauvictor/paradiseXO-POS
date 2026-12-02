@@ -1,5 +1,5 @@
 import * as React from "react"
-import { useConvex, useMutation } from "convex/react"
+import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
 import { toast } from "sonner"
 import {
@@ -17,7 +17,6 @@ import { api } from "../../../../convex/_generated/api"
 import type { Id } from "../../../../convex/_generated/dataModel"
 import type { PosBill, PosProduct, PosTable } from "#/components/pos/posShared"
 import { formatCents } from "#/lib/format"
-import { printOrderSlipById } from "#/lib/slipPrint"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -83,7 +82,6 @@ export function DraftCartPanel({
   onCreated,
   onReset,
 }: DraftCartPanelProps) {
-  const convex = useConvex()
   const createOrder = useMutation(api.orders.createOrder)
   const addOrderItem = useMutation(api.orders.addOrderItem)
   const sendToCounter = useMutation(api.orders.sendToCounter)
@@ -229,9 +227,6 @@ export function DraftCartPanel({
         })
       }
       await sendToCounter({ sessionToken, orderId })
-      void printOrderSlipById(convex, orderId, sessionToken, "ORDER").catch(
-        () => {},
-      )
       if (typeof window !== "undefined") {
         window.localStorage.removeItem(draftKey)
       }

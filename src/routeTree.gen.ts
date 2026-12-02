@@ -52,7 +52,6 @@ import { Route as SkillsSkillsRouteImport } from './routes/skills/$skills'
 import { Route as SupervisorIndexRouteImport } from './routes/supervisor/index'
 import { Route as WaiterIndexRouteImport } from './routes/waiter/index'
 import { Route as WaiterBillsRouteImport } from './routes/waiter/bills'
-import { Route as WaiterFloorRouteImport } from './routes/waiter/floor'
 import { Route as WaiterOrderRouteImport } from './routes/waiter/order'
 import { Route as WaiterOrdersRouteImport } from './routes/waiter/orders'
 import { Route as WaiterShiftRouteImport } from './routes/waiter/shift'
@@ -273,11 +272,6 @@ const WaiterBillsRoute = WaiterBillsRouteImport.update({
   path: '/bills',
   getParentRoute: () => WaiterRouteRoute,
 } as any)
-const WaiterFloorRoute = WaiterFloorRouteImport.update({
-  id: '/floor',
-  path: '/floor',
-  getParentRoute: () => WaiterRouteRoute,
-} as any)
 const WaiterOrderRoute = WaiterOrderRouteImport.update({
   id: '/order',
   path: '/order',
@@ -338,7 +332,6 @@ export interface FileRoutesByFullPath {
   '/counter/shift': typeof CounterShiftRoute
   '/skills/$skills': typeof SkillsSkillsRoute
   '/waiter/bills': typeof WaiterBillsRoute
-  '/waiter/floor': typeof WaiterFloorRoute
   '/waiter/order': typeof WaiterOrderRoute
   '/waiter/orders': typeof WaiterOrdersRoute
   '/waiter/shift': typeof WaiterShiftRoute
@@ -385,7 +378,6 @@ export interface FileRoutesByTo {
   '/counter/shift': typeof CounterShiftRoute
   '/skills/$skills': typeof SkillsSkillsRoute
   '/waiter/bills': typeof WaiterBillsRoute
-  '/waiter/floor': typeof WaiterFloorRoute
   '/waiter/order': typeof WaiterOrderRoute
   '/waiter/orders': typeof WaiterOrdersRoute
   '/waiter/shift': typeof WaiterShiftRoute
@@ -436,7 +428,6 @@ export interface FileRoutesById {
   '/counter/shift': typeof CounterShiftRoute
   '/skills/$skills': typeof SkillsSkillsRoute
   '/waiter/bills': typeof WaiterBillsRoute
-  '/waiter/floor': typeof WaiterFloorRoute
   '/waiter/order': typeof WaiterOrderRoute
   '/waiter/orders': typeof WaiterOrdersRoute
   '/waiter/shift': typeof WaiterShiftRoute
@@ -488,7 +479,6 @@ export interface FileRouteTypes {
     | '/counter/shift'
     | '/skills/$skills'
     | '/waiter/bills'
-    | '/waiter/floor'
     | '/waiter/order'
     | '/waiter/orders'
     | '/waiter/shift'
@@ -535,7 +525,6 @@ export interface FileRouteTypes {
     | '/counter/shift'
     | '/skills/$skills'
     | '/waiter/bills'
-    | '/waiter/floor'
     | '/waiter/order'
     | '/waiter/orders'
     | '/waiter/shift'
@@ -585,7 +574,6 @@ export interface FileRouteTypes {
     | '/counter/shift'
     | '/skills/$skills'
     | '/waiter/bills'
-    | '/waiter/floor'
     | '/waiter/order'
     | '/waiter/orders'
     | '/waiter/shift'
@@ -916,13 +904,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WaiterBillsRouteImport
       parentRoute: typeof WaiterRouteRoute
     }
-    '/waiter/floor': {
-      id: '/waiter/floor'
-      path: '/floor'
-      fullPath: '/waiter/floor'
-      preLoaderRoute: typeof WaiterFloorRouteImport
-      parentRoute: typeof WaiterRouteRoute
-    }
     '/waiter/order': {
       id: '/waiter/order'
       path: '/order'
@@ -1034,7 +1015,6 @@ const CounterRouteRouteWithChildren = CounterRouteRoute._addFileChildren(
 
 interface WaiterRouteRouteChildren {
   WaiterBillsRoute: typeof WaiterBillsRoute
-  WaiterFloorRoute: typeof WaiterFloorRoute
   WaiterOrderRoute: typeof WaiterOrderRoute
   WaiterOrdersRoute: typeof WaiterOrdersRoute
   WaiterShiftRoute: typeof WaiterShiftRoute
@@ -1043,7 +1023,6 @@ interface WaiterRouteRouteChildren {
 
 const WaiterRouteRouteChildren: WaiterRouteRouteChildren = {
   WaiterBillsRoute: WaiterBillsRoute,
-  WaiterFloorRoute: WaiterFloorRoute,
   WaiterOrderRoute: WaiterOrderRoute,
   WaiterOrdersRoute: WaiterOrdersRoute,
   WaiterShiftRoute: WaiterShiftRoute,

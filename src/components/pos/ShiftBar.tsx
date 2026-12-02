@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -96,7 +95,7 @@ export function ShiftBar({ sessionToken }: { sessionToken?: string }) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-5xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto max-w-[94vw] sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle>
               {open === "open" ? "Start shift" : "End shift"}

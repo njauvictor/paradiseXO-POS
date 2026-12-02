@@ -19,7 +19,7 @@ import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import { EntityTable } from "#/components/admin/EntityTable"
 import type { EntityColumnDef } from "#/components/admin/EntityTable"
-import { formatCents, formatDateTime } from "#/lib/format"
+import { formatCents } from "#/lib/format"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 

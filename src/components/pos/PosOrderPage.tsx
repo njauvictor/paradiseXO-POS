@@ -29,7 +29,10 @@ import type {
   PosTable,
 } from "#/components/pos/posShared"
 import { formatCents } from "#/lib/format"
-import { printOrderSlipById } from "#/lib/slipPrint"
+import {
+  printDispatchAndOrderSlipsById,
+  printOrderSlipById,
+} from "#/lib/slipPrint"
 import { ShiftBar } from "#/components/pos/ShiftBar"
 import { getPosOperator } from "#/lib/posOperator"
 import { Button } from "@/components/ui/button"
@@ -166,7 +169,6 @@ export function PosOrderPage({
   const [customerName, setCustomerName] = React.useState("")
   const [orderNotes, setOrderNotes] = React.useState("")
   const [pendingSubmit, setPendingSubmit] = React.useState(false)
-  const [mobileCartOpen, setMobileCartOpen] = React.useState(false)
 
   // Persist in-progress order (cart + bill details) per operator so it
   // survives PIN lock / logout on shared terminals without leaking the
@@ -342,11 +344,15 @@ export function PosOrderPage({
       }
       return [...prev, { product, quantity: 1, soldAsShots: asShots }]
     })
+    if (search.trim().length > 0) {
+      setSearch("")
+      setSearchFocused(false)
+    }
   }
 
   const changeQty = (index: number, delta: number) => {
     const line = cart[index]
-    if (delta > 0 && line !== undefined && line.product.trackStock) {
+    if (delta > 0 && line.product.trackStock) {
       const available = line.product.stockQty ?? 0
       const newUnits = stockUnitsOf({
         ...line,
@@ -370,7 +376,7 @@ export function PosOrderPage({
   const toggleLineServeType = (index: number, asShots: boolean) => {
     setCart((prev) => {
       const target = prev[index]
-      if (!target || target.soldAsShots === asShots) return prev
+      if (target.soldAsShots === asShots) return prev
       const existingIdx = prev.findIndex(
         (l, i) =>
           i !== index &&
@@ -481,9 +487,11 @@ export function PosOrderPage({
       if (action === "dispatch_now") {
         await sendToCounter({ sessionToken, orderId })
         await dispatchOrder({ sessionToken, orderId })
-        void printOrderSlipById(convex, orderId, sessionToken, "DISPATCH").catch(
-          () => {},
-        )
+        void printDispatchAndOrderSlipsById(
+          convex,
+          orderId,
+          sessionToken,
+        ).catch(() => {})
         toast.success("Order dispatched to bar!")
         resetOrder()
         navigate({ to: "/counter/bills" })
@@ -493,9 +501,11 @@ export function PosOrderPage({
       if (isWaiter || action === "send") {
         await sendToCounter({ sessionToken, orderId })
       }
-      void printOrderSlipById(convex, orderId, sessionToken, "ORDER").catch(
-        () => {},
-      )
+      if (!isWaiter) {
+        void printOrderSlipById(convex, orderId, sessionToken, "ORDER").catch(
+          () => {},
+        )
+      }
 
       toast.success(
         action === "send"
@@ -550,9 +560,9 @@ export function PosOrderPage({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col lg:flex-row gap-3">
-      {/* Left Area: Catalog with Portrait Pictures */}
-      <div className="flex min-w-0 flex-1 flex-col gap-3 min-h-0">
+    <div className="flex h-full min-h-0 flex-col lg:flex-row gap-2.5 lg:gap-3">
+      {/* Left Area: Search (Mobile & Desktop) + Catalog Grid (Desktop only) */}
+      <div className="flex min-w-0 shrink-0 lg:shrink lg:flex-1 flex-col gap-3 lg:min-h-0">
         {/* Search with Live Dropdown Suggestions */}
         <div ref={searchContainerRef} className="relative w-full shrink-0 z-30">
           <div className="relative w-full">
@@ -564,8 +574,8 @@ export function PosOrderPage({
                 setSearch(e.target.value)
                 setSearchFocused(true)
               }}
-              placeholder="Search drinks, beers, spirits, cocktails, soft drinks..."
-              className="pl-10 h-11 rounded-xl bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-200 font-medium text-sm focus-visible:ring-orange-500 shadow-md"
+              placeholder="Search drinks, beers, spirits, cocktails..."
+              className="pl-10 pr-10 h-11 rounded-xl bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400 font-medium text-sm focus-visible:ring-orange-500 shadow-md"
             />
             {search ? (
               <button
@@ -574,7 +584,8 @@ export function PosOrderPage({
                   setSearch("")
                   setSearchFocused(false)
                 }}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800"
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 flex size-7 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
               >
                 <IconX className="size-4" />
               </button>
@@ -583,13 +594,13 @@ export function PosOrderPage({
 
           {/* Autocomplete Dropdown Matches */}
           {showSuggestions ? (
-            <div className="absolute left-0 right-0 top-12 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-zinc-300 bg-zinc-50 p-2 shadow-2xl">
+            <div className="absolute left-0 right-0 top-12 mt-1 max-h-[55dvh] sm:max-h-80 overflow-y-auto rounded-2xl border border-zinc-300 bg-zinc-50 p-2 shadow-2xl">
               {allProductsForSearch.length === 0 ? (
                 <div className="p-4 text-center text-xs text-zinc-500 font-bold">
                   No matching products found for "{search}"
                 </div>
               ) : (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <div className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-zinc-500">
                     Matches ({allProductsForSearch.length})
                   </div>
@@ -601,9 +612,9 @@ export function PosOrderPage({
                     return (
                       <div
                         key={p._id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-300 bg-white/60 p-2 hover:bg-white hover:border-zinc-300 transition-colors"
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-xl border border-zinc-300 bg-white p-2 hover:border-orange-300 transition-colors"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           {p.imageUrl ? (
                             <img
                               src={p.imageUrl}
@@ -632,7 +643,7 @@ export function PosOrderPage({
                               </span>
                               {hasShots ? (
                                 <span className="font-mono text-emerald-700 font-extrabold">
-                                  · Shot: {formatCents(p.shotPriceCents!)}
+                                  · Shot: {formatCents(p.shotPriceCents)}
                                 </span>
                               ) : null}
                             </div>
@@ -677,13 +688,13 @@ export function PosOrderPage({
           ) : null}
         </div>
 
-        {/* Category Filter Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 pb-1.5 shrink-0">
+        {/* Category Filter Bar (Desktop only — mobile searches directly) */}
+        <div className="hidden lg:flex flex-wrap items-center gap-1.5 pb-1 shrink-0">
           <button
             type="button"
             onClick={() => setCategoryId("all")}
             className={cn(
-              "h-8 px-3 rounded-lg text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer",
+              "h-9 sm:h-8 px-3 rounded-lg text-[11px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 transition-all cursor-pointer",
               categoryId === "all"
                 ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
                 : "bg-white text-zinc-600 border border-zinc-300 hover:text-zinc-800 hover:bg-zinc-100",
@@ -699,7 +710,7 @@ export function PosOrderPage({
                 type="button"
                 onClick={() => setCategoryId(cat._id)}
                 className={cn(
-                  "h-8 px-3 rounded-lg text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer",
+                  "h-9 sm:h-8 px-3 rounded-lg text-[11px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 transition-all cursor-pointer",
                   active
                     ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
                     : "bg-white text-zinc-600 border border-zinc-300 hover:text-zinc-800 hover:bg-zinc-100",
@@ -711,8 +722,8 @@ export function PosOrderPage({
           })}
         </div>
 
-        {/* Products Grid with Enlarged Portrait Pictures */}
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        {/* Products Grid with Enlarged Portrait Pictures (Desktop only — mobile shows products in search results) */}
+        <div className="hidden lg:block min-h-0 flex-1 overflow-y-auto pr-1">
           {products === undefined ? (
             <div className="flex h-64 items-center justify-center text-sm text-zinc-500">
               Loading products…
@@ -724,7 +735,7 @@ export function PosOrderPage({
               <p className="text-xs text-zinc-500 mt-1">Try another search or category filter.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4 pb-2">
               {products.map((p) => {
                 const inCartQty = cart
                   .filter((l) => l.product._id === p._id && !l.soldAsShots)
@@ -754,7 +765,7 @@ export function PosOrderPage({
                     )}
                   >
                     {/* Product Picture Container */}
-                    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-zinc-50 border border-zinc-300/80 mb-2">
+                    <div className="relative aspect-[4/3] sm:aspect-square w-full overflow-hidden rounded-xl bg-zinc-50 border border-zinc-300/80 mb-2">
                       {p.imageUrl ? (
                         <img
                           src={p.imageUrl}
@@ -836,7 +847,7 @@ export function PosOrderPage({
                           addToCart(p, false)
                         }}
                         className={cn(
-                          "flex items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-black transition-all",
+                          "flex items-center justify-between rounded-lg px-2.5 py-2 sm:py-1.5 text-[11px] font-black transition-all",
                           outOfStock
                             ? "bg-zinc-100 text-zinc-500 cursor-not-allowed"
                             : cn(
@@ -866,7 +877,7 @@ export function PosOrderPage({
                             addToCart(p, true)
                           }}
                           className={cn(
-                            "flex items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-black transition-all",
+                            "flex items-center justify-between rounded-lg px-2.5 py-2 sm:py-1.5 text-[11px] font-black transition-all",
                             outOfStock
                               ? "bg-zinc-100 text-zinc-500 cursor-not-allowed"
                               : cn(
@@ -882,7 +893,7 @@ export function PosOrderPage({
                             Shot
                           </span>
                           <span className="tabular-nums font-mono text-[11px] shrink-0 font-extrabold text-white">
-                            {formatCents(p.shotPriceCents!)}
+                            {formatCents(p.shotPriceCents)}
                             {inCartShots > 0 ? ` (${inCartShots})` : ""}
                           </span>
                         </button>
@@ -896,8 +907,8 @@ export function PosOrderPage({
         </div>
       </div>
 
-      {/* Right Area: Order Form Panel (Tab 1: Items & Quantities, Tab 2: Seating & Bill) */}
-      <div className="hidden lg:flex w-96 shrink-0 flex-col rounded-2xl border-2 border-zinc-300 bg-white shadow-2xl overflow-hidden min-h-0">
+      {/* Order Form Panel: Directly visible below search on mobile, right column on desktop */}
+      <div className="flex flex-1 lg:flex-none lg:w-96 shrink-0 flex-col rounded-2xl border-2 border-zinc-300 bg-white shadow-xl lg:shadow-2xl overflow-hidden min-h-0">
         <CartTabsPanel
           station={station}
           cart={cart}
@@ -927,77 +938,6 @@ export function PosOrderPage({
           onSubmit={handleSubmit}
         />
       </div>
-
-      {/* Mobile Floating Cart Trigger */}
-      <div className="lg:hidden flex items-center justify-between rounded-2xl border border-zinc-300 bg-white p-3 shadow-xl">
-        <div>
-          <span className="text-xs text-zinc-600 font-bold">
-            {totalItemsCount} item(s) in cart
-          </span>
-          <div className="text-base font-black text-emerald-700 font-mono">
-            {formatCents(totalCents)}
-          </div>
-        </div>
-        <Button
-          onClick={() => setMobileCartOpen(true)}
-          disabled={cart.length === 0}
-          className="rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-black"
-        >
-          View Cart ({totalItemsCount})
-        </Button>
-      </div>
-
-      {/* Mobile Modal Drawer */}
-      {mobileCartOpen ? (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col bg-zinc-50">
-          <div className="flex-1" onClick={() => setMobileCartOpen(false)} />
-          <div className="flex max-h-[85vh] w-full flex-col rounded-t-3xl border-t border-zinc-300 bg-white p-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-300">
-              <h2 className="text-base font-black text-zinc-900">Order Cart</h2>
-              <button
-                type="button"
-                onClick={() => setMobileCartOpen(false)}
-                className="text-zinc-600 hover:text-zinc-900"
-              >
-                <IconX className="size-5" />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto py-2">
-              <CartTabsPanel
-                station={station}
-                cart={cart}
-                activeStep={activeStep}
-                setActiveStep={setActiveStep}
-                orderType={orderType}
-                setOrderType={setOrderType}
-                billMode={billMode}
-                setBillMode={setBillMode}
-                tables={tables ?? []}
-                selectedTableId={selectedTableId}
-                setSelectedTableId={setSelectedTableId}
-                openBills={accessibleOpenBills}
-                selectedBillId={selectedBillId}
-                handleBillSelect={handleBillSelect}
-                customerName={customerName}
-                setCustomerName={setCustomerName}
-                orderNotes={orderNotes}
-                setOrderNotes={setOrderNotes}
-                changeQty={changeQty}
-                toggleLineServeType={toggleLineServeType}
-                removeFromCart={removeFromCart}
-                clearCart={clearCart}
-                totalCents={totalCents}
-                totalItemsCount={totalItemsCount}
-                pendingSubmit={pendingSubmit}
-                onSubmit={async (act) => {
-                  await handleSubmit(act)
-                  setMobileCartOpen(false)
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   )
 }
@@ -1236,26 +1176,26 @@ function CartTabsPanel({
                         <button
                           type="button"
                           onClick={() => changeQty(idx, -1)}
-                          className="size-7 flex items-center justify-center rounded-md text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+                          className="size-9 sm:size-7 flex items-center justify-center rounded-md text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
                         >
-                          <IconMinus className="size-3.5" />
+                          <IconMinus className="size-4 sm:size-3.5" />
                         </button>
-                        <span className="w-7 text-center text-xs font-black tabular-nums text-zinc-900 font-mono">
+                        <span className="w-8 sm:w-7 text-center text-xs font-black tabular-nums text-zinc-900 font-mono">
                           {line.quantity}
                         </span>
                         <button
                           type="button"
                           onClick={() => changeQty(idx, 1)}
-                          className="size-7 flex items-center justify-center rounded-md text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+                          className="size-9 sm:size-7 flex items-center justify-center rounded-md text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
                         >
-                          <IconPlus className="size-3.5" />
+                          <IconPlus className="size-4 sm:size-3.5" />
                         </button>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => removeFromCart(idx)}
-                        className="size-7 flex items-center justify-center text-zinc-500 hover:text-rose-700 cursor-pointer"
+                        className="size-9 sm:size-7 flex items-center justify-center text-zinc-500 hover:text-rose-700 cursor-pointer"
                         title="Remove item"
                       >
                         <IconTrash className="size-4" />
@@ -1349,14 +1289,14 @@ function CartTabsPanel({
               <label className="text-[10px] font-black uppercase tracking-wider text-zinc-600 mb-1 block">
                 Order Type
               </label>
-              <div className="flex rounded-lg bg-zinc-50 p-0.5 border border-zinc-300">
+              <div className="flex rounded-lg bg-zinc-50 p-1 border border-zinc-300 gap-1">
                 {(["dine_in", "takeaway", "delivery"] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setOrderType(t)}
                     className={cn(
-                      "flex-1 h-6 py-0 px-1 text-[9px] font-black uppercase tracking-wider rounded transition-all cursor-pointer",
+                      "flex-1 h-9 sm:h-7 py-0 px-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer",
                       orderType === t
                         ? "bg-orange-500 text-white shadow-xs"
                         : "text-zinc-600 hover:text-zinc-800",
@@ -1435,7 +1375,7 @@ function CartTabsPanel({
                       }}
                       placeholder="Type table # or section…"
                       className={cn(
-                        "h-10 pl-10 pr-16 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-200 text-sm font-semibold focus-visible:ring-emerald-500 shadow-sm",
+                        "h-10 pl-10 pr-16 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-400 text-sm font-semibold focus-visible:ring-emerald-500 shadow-sm",
                         selectedTableId &&
                           "border-emerald-500 ring-1 ring-emerald-500/40",
                       )}
@@ -1556,24 +1496,26 @@ function CartTabsPanel({
                 <div className="grid gap-3 sm:grid-cols-2">
                   {/* Client / Guest Name */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block placeholder:text-zinc-200">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
                       Client / Guest Name
                     </label>
                     <SuggestInput
                       value={customerName}
-                      onChange={setCustomerName} 
+                      onChange={setCustomerName}
+                      placeholder="Optional guest name"
                       suggestions={nameSuggestions}
                     />
                   </div>
 
                   {/* Description / Note */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block placeholder:text-zinc-200">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
                       Description / Note
                     </label>
                     <SuggestInput
                       value={orderNotes}
                       onChange={setOrderNotes}
+                      placeholder="Optional note"
                       suggestions={noteSuggestions}
                     />
                   </div>
@@ -1594,8 +1536,7 @@ function CartTabsPanel({
                 <IconArrowLeft className="size-4" />
                 Items
               </Button>
-              {billMode === "new" ||
-              (billMode === "existing" && selectedBillId !== undefined) ? (
+              {billMode === "new" || selectedBillId !== undefined ? (
                 isWaiter ? (
                   <Button
                     disabled={cart.length === 0 || pendingSubmit}
@@ -1678,7 +1619,7 @@ function SuggestInput({
         onFocus={() => setFocused(true)}
         onBlur={() => window.setTimeout(() => setFocused(false), 120)}
         placeholder={placeholder}
-        className="h-10 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-600 text-sm focus-visible:ring-emerald-500 shadow-xs"
+        className="h-10 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-400 text-sm focus-visible:ring-emerald-500 shadow-xs"
       />
       {matches.length > 0 ? (
         <div className="absolute left-0 right-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-zinc-200/80 bg-white/95 py-1 shadow-sm backdrop-blur-sm">

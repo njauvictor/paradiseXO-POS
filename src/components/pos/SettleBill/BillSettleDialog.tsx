@@ -7,6 +7,7 @@ import {
   IconCreditCard,
   IconDeviceMobile,
   IconPlus,
+  IconX,
 } from "@tabler/icons-react"
 
 import { api } from "../../../../convex/_generated/api"
@@ -23,15 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { PaymentLegsList } from "./PaymentLegsList"
-import {
-  type Draft,
-  type ManualLeg,
-  blankDraft,
-  errorText,
-  posCents,
-  uid,
-} from "./settleBillShared"
+import { errorText, uid } from "./settleBillShared"
 
 type MethodKey = "cash" | "card" | "mpesa"
 
@@ -39,46 +32,39 @@ const METHODS: {
   key: MethodKey
   label: string
   icon: React.ComponentType<{ className?: string }>
-  activeText: string
-  dotActive: string
-  dotIdle: string
-  addBtn: string
+  active: string
+  idle: string
 }[] = [
   {
     key: "cash",
     label: "Cash",
     icon: IconCash,
-    activeText: "text-emerald-700",
-    dotActive: "border-emerald-600 bg-emerald-600",
-    dotIdle: "border-zinc-400",
-    addBtn: "bg-emerald-600 hover:bg-emerald-700",
+    active: "border-emerald-600 bg-emerald-600 text-white",
+    idle: "border-zinc-300 bg-white text-zinc-600 hover:border-emerald-400",
   },
   {
     key: "card",
     label: "Card",
     icon: IconCreditCard,
-    activeText: "text-sky-700",
-    dotActive: "border-sky-600 bg-sky-600",
-    dotIdle: "border-zinc-400",
-    addBtn: "bg-sky-600 hover:bg-sky-700",
+    active: "border-sky-600 bg-sky-600 text-white",
+    idle: "border-zinc-300 bg-white text-zinc-600 hover:border-sky-400",
   },
   {
     key: "mpesa",
     label: "M-Pesa",
     icon: IconDeviceMobile,
-    activeText: "text-cyan-700",
-    dotActive: "border-cyan-600 bg-cyan-600",
-    dotIdle: "border-zinc-400",
-    addBtn: "bg-cyan-600 hover:bg-cyan-700",
+    active: "border-cyan-600 bg-cyan-600 text-white",
+    idle: "border-zinc-300 bg-white text-zinc-600 hover:border-cyan-400",
   },
 ]
 
-const nowTime = () => new Date().toTimeString().slice(0, 5)
+const METHOD_MAP = { cash: "cash", card: "card", mpesa: "mobile" } as const
+
+type ExtraLeg = { id: string; method: MethodKey; amount: string }
 
 /**
- * Settle a bill — one payment method at a time. Left column enters the
- * payment (amount + optional details on one row), right column lists every
- * payment added so far.
+ * Settle a bill — pick a method, amount is pre-filled with the balance,
+ * hit Settle. Tick "split" to add more payment rows for mixed tenders.
  */
 export function BillSettleDialog({
   bill,
@@ -109,540 +95,272 @@ export function BillSettleDialog({
       ? bill.payableCents
       : totalDue
 
-  const [legs, setLegs] = React.useState<ManualLeg[]>([])
   const [method, setMethod] = React.useState<MethodKey>("cash")
-  const [draft, setDraft] = React.useState<Draft>(blankDraft())
-  const [formError, setFormError] = React.useState<string | null>(null)
+  const [amount, setAmount] = React.useState("")
+  const [split, setSplit] = React.useState(false)
+  const [extraLegs, setExtraLegs] = React.useState<ExtraLeg[]>([])
   const [settling, setSettling] = React.useState(false)
 
-  // Reset whenever dialog opens for a bill
+  // Reset + pre-fill with the balance whenever the dialog opens.
   React.useEffect(() => {
     if (open && bill !== null) {
-      setLegs([])
       setMethod("cash")
-      setDraft(blankDraft())
-      setFormError(null)
+      setAmount((remaining / 100).toFixed(2))
+      setSplit(false)
+      setExtraLegs([])
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bill?._id])
 
-  const legsTotal = legs.reduce((s, l) => s + l.amountCents, 0)
-  const leftover = Math.max(0, remaining - legsTotal)
+  const mainCents = parseCents(amount) ?? 0
+  const extraCents = extraLegs.map((l) => parseCents(l.amount) ?? 0)
+  const totalCents = mainCents + extraCents.reduce((s, c) => s + c, 0)
+  const overBy = totalCents - remaining
+  const isFull = totalCents >= remaining && remaining > 0
 
-  const patchDraft = (patch: Partial<Draft>) =>
-    setDraft((prev) => ({ ...prev, ...patch }))
+  // Amount to suggest for a new split row: whatever is left after the
+  // main payment and existing rows.
+  const suggestedExtra = () =>
+    Math.max(0, remaining - mainCents - extraCents.reduce((s, c) => s + c, 0))
 
-  // Untouched draft auto-fills whatever balance is still due.
-  React.useEffect(() => {
-    if (draft.amountDirty) return
-    const s = (leftover / 100).toFixed(2)
-    setDraft((prev) =>
-      prev.amount === s && prev.tendered === s && !prev.tenderedDirty
-        ? prev
-        : {
-            ...prev,
-            amount: s,
-            tendered: prev.tenderedDirty ? prev.tendered : s,
-          },
-    )
-  }, [leftover, draft.amountDirty, draft.tenderedDirty])
-
-  const draftCents = draft.amountDirty
-    ? posCents(draft.amount)
-    : leftover
-  const coveredCents = legsTotal + draftCents
-  const finalLeftover = Math.max(0, remaining - coveredCents)
-  const isFullSettlement = coveredCents >= remaining && remaining > 0
-  const overBy = coveredCents - remaining
-
-  const buildLeg = (): { leg?: ManualLeg; error?: string } => {
-    const cents = parseCents(draft.amount)
-    if (cents === null || cents <= 0) {
-      return { error: "Enter a valid amount" }
-    }
-    if (method === "cash") {
-      const tendered =
-        draft.tendered.trim() !== "" ? parseCents(draft.tendered) : undefined
-      if (tendered !== undefined && tendered !== null && tendered < cents) {
-        return { error: "Tendered is less than the amount" }
-      }
-      return {
-        leg: {
-          id: uid(),
-          method: "cash",
-          amountCents: cents,
-          tenderedCents: tendered ?? undefined,
-        },
-      }
-    }
-    if (method === "card") {
-      return {
-        leg: {
-          id: uid(),
-          method: "card",
-          amountCents: cents,
-          payerName: draft.cardName.trim() !== "" ? draft.cardName.trim() : undefined,
-          referenceCode:
-            draft.cardCode.trim() !== "" ? draft.cardCode.trim() : undefined,
-          transactionAt: draft.time.trim() !== "" ? draft.time.trim() : nowTime(),
-        },
-      }
-    }
-    return {
-      leg: {
+  const addExtraLeg = () => {
+    setExtraLegs((prev) => [
+      ...prev,
+      {
         id: uid(),
-        method: "mobile",
-        amountCents: cents,
-        payerName: draft.name.trim() !== "" ? draft.name.trim() : undefined,
-        referenceCode: draft.code.trim() !== "" ? draft.code.trim() : undefined,
-        transactionAt: draft.time.trim() !== "" ? draft.time.trim() : undefined,
+        method: "mpesa",
+        amount: (suggestedExtra() / 100).toFixed(2),
       },
-    }
+    ])
   }
 
-  const addPayment = () => {
-    if (bill === null) return
-    const { leg, error } = buildLeg()
-    if (error) {
-      setFormError(error)
-      return
-    }
-    if (!leg) return
-
-    const projected = legsTotal + leg.amountCents
-    if (projected > remaining) {
-      setFormError(
-        `Exceeds bill balance by ${formatCents(projected - remaining)}`,
-      )
-      return
-    }
-
-    const change =
-      leg.method === "cash" && leg.tenderedCents != null
-        ? leg.tenderedCents - leg.amountCents
-        : 0
-
-    setLegs((prev) => [...prev, leg])
-    setDraft((prev) => ({ ...prev, amount: "", amountDirty: false }))
-    setFormError(null)
-    if (change > 0) toast.info(`Change due: ${formatCents(change)}`)
-
-    const remainingAfter = Math.max(0, remaining - projected)
-    if (remainingAfter === 0) {
-      toast.success("Bill fully covered — hit Settle to complete.")
-    } else {
-      toast.info(
-        `Added ${formatCents(leg.amountCents)} · ${formatCents(remainingAfter)} left`,
-      )
-    }
-  }
-
-  const removeLeg = (id: string) =>
-    setLegs((prev) => prev.filter((l) => l.id !== id))
+  const patchExtra = (id: string, patch: Partial<ExtraLeg>) =>
+    setExtraLegs((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+    )
 
   const settle = async () => {
-    if (bill === null) return
-
-    // Include the in-progress draft as a final leg when it has an amount.
-    const draftLegs: ManualLeg[] = []
-    if (draft.amount.trim() !== "") {
-      const cents = parseCents(draft.amount)
-      if (cents === null) {
-        setFormError("Enter a valid amount")
+    if (bill === null || totalCents <= 0) return
+    if (overBy > 0) {
+      toast.error(`Total exceeds the balance by ${formatCents(overBy)}`)
+      return
+    }
+    // Rows with an empty/zero amount are ignored; invalid text blocks.
+    const legs: { method: "cash" | "card" | "mobile"; amountCents: number }[] =
+      []
+    if (mainCents > 0) {
+      legs.push({ method: METHOD_MAP[method], amountCents: mainCents })
+    }
+    for (const l of extraLegs) {
+      if (l.amount.trim() === "") continue
+      const c = parseCents(l.amount)
+      if (c === null) {
+        toast.error("Enter a valid amount on every payment row")
         return
       }
-      if (cents > 0) {
-        const { leg, error } = buildLeg()
-        if (error) {
-          setFormError(error)
-          return
-        }
-        if (leg) draftLegs.push(leg)
-      }
+      if (c > 0) legs.push({ method: METHOD_MAP[l.method], amountCents: c })
     }
-
-    const legsToSettle = [...legs, ...draftLegs]
-    const settleNowTotal = legsToSettle.reduce((s, l) => s + l.amountCents, 0)
-
-    if (settleNowTotal <= 0) {
-      toast.error("Enter an amount and add a payment first")
-      return
-    }
-    if (settleNowTotal > remaining) {
-      toast.error(
-        `Total exceeds the bill balance by ${formatCents(settleNowTotal - remaining)}`,
-      )
+    if (legs.length === 0) {
+      toast.error("Enter an amount first")
       return
     }
 
-    setDraft((prev) => ({ ...prev, amount: "", amountDirty: false }))
-    setFormError(null)
     setSettling(true)
-    const failures: string[] = []
-
     try {
-      if (legsToSettle.length > 0) {
-        let atomicSuccess = false
-        if (legsToSettle.length > 1) {
-          try {
-            const shared = {
-              sessionToken,
-              billId: bill._id,
-            }
-            if (canSettleDirectly) {
-              await takeBillPayments({
-                ...shared,
-                legs: legsToSettle.map((leg) => ({
-                  method: leg.method,
-                  amountCents: leg.amountCents,
-                  tenderedCents:
-                    leg.method === "cash" ? leg.tenderedCents : undefined,
-                })),
-              })
-            } else {
-              await requestBillPayments({
-                ...shared,
-                legs: legsToSettle.map((leg) => ({
-                  method: leg.method,
-                  amountCents: leg.amountCents,
-                  tenderedCents:
-                    leg.method === "cash" ? leg.tenderedCents : undefined,
-                  payerName: leg.payerName,
-                  referenceCode: leg.referenceCode,
-                  transactionAt: leg.transactionAt,
-                })),
-              })
-            }
-            atomicSuccess = true
-          } catch {
-            atomicSuccess = false
-          }
-        }
-
-        if (!atomicSuccess) {
-          const settledIds = new Set<string>()
-          for (const leg of legsToSettle) {
-            try {
-              const base = {
-                sessionToken,
-                billId: bill._id,
-                method: leg.method,
-                amountCents: leg.amountCents,
-                tenderedCents:
-                  leg.method === "cash" ? leg.tenderedCents : undefined,
-              }
-              if (canSettleDirectly) {
-                await takeBillPayment(base)
-              } else {
-                await requestBillPayment({
-                  ...base,
-                  payerName: leg.payerName,
-                  referenceCode: leg.referenceCode,
-                  transactionAt: leg.transactionAt,
-                })
-              }
-              settledIds.add(leg.id)
-            } catch (cause) {
-              failures.push(`${leg.method}: ${errorText(cause)}`)
-            }
-          }
-          if (settledIds.size > 0) {
-            setLegs((prev) => prev.filter((l) => !settledIds.has(l.id)))
-          }
+      const shared = { sessionToken, billId: bill._id }
+      if (legs.length > 1) {
+        if (canSettleDirectly) {
+          await takeBillPayments({ ...shared, legs })
         } else {
-          setLegs([])
+          await requestBillPayments({ ...shared, legs })
         }
-      }
-
-      if (failures.length === 0) {
-        const isPaidFull = settleNowTotal >= remaining
-        if (canSettleDirectly && settleNowTotal > 0) {
-          void printBillSlipById(convex, bill._id, sessionToken, "receipt").catch(
-            () => {},
-          )
-        }
-        toast.success(
-          canSettleDirectly
-            ? isPaidFull
-              ? `${bill.billNumber} — bill settled in full`
-              : `${bill.billNumber} — partial payment of ${formatCents(settleNowTotal)} completed`
-            : isPaidFull
-              ? `${bill.billNumber} — sent for counter confirmation`
-              : `${bill.billNumber} — partial payment sent for confirmation`,
-        )
-        onOpenChange(false)
       } else {
-        toast.error(`Partially applied — ${failures.join("; ")}`)
+        const leg = legs[0]
+        if (canSettleDirectly) {
+          await takeBillPayment({ ...shared, ...leg })
+        } else {
+          await requestBillPayment({ ...shared, ...leg })
+        }
       }
+      if (canSettleDirectly) {
+        void printBillSlipById(convex, bill._id, sessionToken, "receipt").catch(
+          () => {},
+        )
+      }
+      toast.success(
+        canSettleDirectly
+          ? isFull
+            ? `${bill.billNumber} — bill settled in full`
+            : `${bill.billNumber} — ${formatCents(totalCents)} paid, ${formatCents(remaining - totalCents)} left`
+          : isFull
+            ? `${bill.billNumber} — sent for counter confirmation`
+            : `${bill.billNumber} — payment sent for confirmation`,
+      )
+      onOpenChange(false)
+    } catch (cause) {
+      toast.error(errorText(cause))
     } finally {
       setSettling(false)
     }
   }
 
-  const activeMethod = METHODS.find((m) => m.key === method)!
-  const ActiveIcon = activeMethod.icon
-
-  const field = (
-    label: string,
-    value: string,
-    onChange: (v: string) => void,
-    placeholder: string,
-    extra?: string,
-  ) => (
-    <div className={cn("min-w-0", extra)}>
-      <label className="text-[9px] font-black uppercase tracking-wider text-zinc-400">
-        {label}
-      </label>
-      <Input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="mt-0.5 h-9 rounded-lg border-zinc-300 text-xs font-bold"
-      />
-    </div>
-  )
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[80vw] h-[90vh] max-h-[90vh] sm:max-w-[80vw] flex flex-col p-0 overflow-hidden bg-white border-zinc-200 text-zinc-900 shadow-2xl">
-        <DialogHeader className="px-6 pt-4 pb-3 border-b-2 border-emerald-600 bg-white">
-          <div className="flex items-center justify-between gap-4">
-            <DialogTitle className="text-xl font-black text-zinc-900 tracking-tight flex items-baseline gap-2 min-w-0">
-              <span className="truncate">
-                {bill?.billNumber}
-                <span className="ml-2 text-sm font-bold text-zinc-500">
-                  {bill?.tableNumber
-                    ? `Table ${bill.tableNumber}${bill.section ? ` · ${bill.section}` : ""}`
-                    : (bill?.customerName ?? bill?.type.replace("_", " "))}
-                </span>
-              </span>
-            </DialogTitle>
-            <div className="flex items-baseline gap-4 shrink-0">
-              <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
-                Total {formatCents(billTotal)}
-              </span>
-              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600">
-                Paid {formatCents(billPaid)}
-              </span>
-              <span className="font-mono text-2xl font-black text-emerald-700 tabular-nums leading-none">
-                {formatCents(remaining)}
-              </span>
-            </div>
-          </div>
+      <DialogContent className="w-[440px] max-w-[94vw] max-h-[92dvh] overflow-y-auto p-0 bg-white border-zinc-200 text-zinc-900 shadow-2xl">
+        <DialogHeader className="px-4 sm:px-5 pt-4 pb-3 border-b border-zinc-200">
+          <DialogTitle className="text-base sm:text-lg font-black text-zinc-900 tracking-tight truncate">
+            {bill?.billNumber}
+            <span className="ml-2 text-xs sm:text-sm font-bold text-zinc-500">
+              {bill?.tableNumber
+                ? `Table ${bill.tableNumber}${bill.tableName ? ` · ${bill.tableName}` : ""}${bill.section ? ` · ${bill.section}` : ""}`
+                : (bill?.customerName ?? bill?.type.replace("_", " "))}
+            </span>
+          </DialogTitle>
           <DialogDescription className="sr-only">
-            Take payment for this bill using one or more tender methods.
+            Take payment for this bill.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          <div className="mx-auto grid h-full w-full max-w-6xl grid-cols-1 gap-5 lg:grid-cols-[3fr_2fr]">
-            {/* LEFT — payment entry */}
-            <div className="flex flex-col gap-4">
-              {/* Method radios */}
-              <div className="flex items-center gap-1 rounded-xl border-2 border-zinc-200 bg-zinc-50 p-1.5 w-fit">
-                {METHODS.map((m) => {
-                  const Icon = m.icon
-                  const isSelected = method === m.key
-                  return (
-                    <button
-                      key={m.key}
-                      type="button"
-                      onClick={() => {
-                        setMethod(m.key)
-                        setFormError(null)
-                      }}
-                      aria-pressed={isSelected}
-                      className={cn(
-                        "flex h-9 cursor-pointer items-center gap-2 rounded-lg px-4 text-sm font-black transition-colors",
-                        isSelected ? "bg-white shadow-sm" : "hover:bg-white/60",
-                        isSelected ? m.activeText : "text-zinc-500",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "flex size-4 items-center justify-center rounded-full border-2 transition-colors",
-                          isSelected ? m.dotActive : m.dotIdle,
-                        )}
-                      >
-                        {isSelected ? (
-                          <span className="size-1.5 rounded-full bg-white" />
-                        ) : null}
-                      </span>
-                      <Icon className="size-4" />
-                      {m.label}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {/* Entry row — everything on one line, no card chrome */}
-              <div>
-                <div className="flex items-end gap-2">
-                  <span
-                    className={cn(
-                      "flex h-9 w-20 shrink-0 items-center gap-1.5 text-sm font-black",
-                      activeMethod.activeText,
-                    )}
-                  >
-                    <ActiveIcon className="size-5" />
-                    {activeMethod.label}
-                  </span>
-
-                  {method === "cash" ? (
-                    <div className="min-w-0 flex-1">
-                      <label className="text-[9px] font-black uppercase tracking-wider text-zinc-400">
-                        Amount (KES)
-                      </label>
-                      <Input
-                        inputMode="decimal"
-                        value={draft.amount}
-                        onFocus={(e) => e.currentTarget.select()}
-                        onChange={(e) =>
-                          patchDraft({ amount: e.target.value, amountDirty: true })
-                        }
-                        placeholder="0.00"
-                        className="mt-0.5 h-10 rounded-lg border-zinc-300 font-mono text-lg font-black"
-                      />
-                    </div>
-                  ) : method === "card" ? (
-                    <>
-                      {field("Name", draft.cardName, (v) => patchDraft({ cardName: v }), "Cardholder", "flex-1")}
-                      {field("Code", draft.cardCode, (v) => patchDraft({ cardCode: v }), "Auth", "w-28 shrink-0")}
-                      <div className="w-20 shrink-0">
-                        {field("Time", draft.time, (v) => patchDraft({ time: v }), "14:30", "")}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <label className="text-[9px] font-black uppercase tracking-wider text-zinc-400">
-                          Amount (KES)
-                        </label>
-                        <Input
-                          inputMode="decimal"
-                          value={draft.amount}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) =>
-                            patchDraft({ amount: e.target.value, amountDirty: true })
-                          }
-                          placeholder="0.00"
-                          className="mt-0.5 h-10 rounded-lg border-zinc-300 font-mono text-lg font-black"
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {field("Name", draft.name, (v) => patchDraft({ name: v }), "Payer", "flex-1")}
-                      {field("Code", draft.code, (v) => patchDraft({ code: v }), "M-Pesa code", "w-28 shrink-0")}
-                      <div className="w-20 shrink-0">
-                        {field("Time", draft.time, (v) => patchDraft({ time: v }), "14:30", "")}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <label className="text-[9px] font-black uppercase tracking-wider text-zinc-400">
-                          Amount (KES)
-                        </label>
-                        <Input
-                          inputMode="decimal"
-                          value={draft.amount}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) =>
-                            patchDraft({ amount: e.target.value, amountDirty: true })
-                          }
-                          placeholder="0.00"
-                          className="mt-0.5 h-10 rounded-lg border-zinc-300 font-mono text-lg font-black"
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  <Button
-                    type="button"
-                    onClick={addPayment}
-                    disabled={settling}
-                    className={cn(
-                      "h-10 shrink-0 rounded-lg px-5 text-sm font-black text-white gap-1.5 cursor-pointer",
-                      activeMethod.addBtn,
-                    )}
-                  >
-                    <IconPlus className="size-4" />
-                    Add
-                  </Button>
-                </div>
-
-                {formError ? (
-                  <p className="pt-2 text-xs font-black text-rose-600">
-                    {formError}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-
-            {/* RIGHT — payments display */}
-            <div className="flex min-h-0 flex-col gap-3">
-              <p className="text-[11px] font-black uppercase tracking-widest text-zinc-500">
-                Payments on this bill
+        <div className="px-4 sm:px-5 py-4 flex flex-col gap-3.5 sm:gap-4">
+          {/* Amount due */}
+          <div className="text-center">
+            <p className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
+              Amount due
+            </p>
+            <p className="font-mono text-3xl sm:text-4xl font-black text-emerald-700 tabular-nums leading-tight">
+              {formatCents(remaining)}
+            </p>
+            {billPaid > 0 ? (
+              <p className="text-[11px] font-bold text-zinc-400">
+                Total {formatCents(billTotal)} · Paid {formatCents(billPaid)}
               </p>
-              {legs.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center rounded-xl border-2 border-dashed border-zinc-300">
-                  <p className="text-sm font-bold text-zinc-400">
-                    No payments added yet — enter an amount on the left and hit Add
-                  </p>
-                </div>
-              ) : (
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  <PaymentLegsList
-                    manualLegs={legs}
-                    stkLegs={[]}
-                    c2bAllocations={[]}
-                    c2bTotal={0}
-                    legsTotal={legsTotal}
-                    leftover={leftover}
-                    overBy={overBy}
-                    settling={settling}
-                    onRemoveManualLeg={removeLeg}
-                    onRemoveStkLeg={() => {}}
-                  />
-                </div>
-              )}
-            </div>
+            ) : null}
           </div>
-        </div>
 
-        {/* Footer with primary action */}
-        <div className="p-4 border-t-2 border-emerald-600 bg-white flex items-center justify-between gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={settling}
-            className="h-12 px-5 rounded-xl text-sm font-black border-zinc-300 text-zinc-600 hover:bg-zinc-100 cursor-pointer"
-          >
-            Cancel
-          </Button>
+          {/* Main payment — method + amount */}
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            {METHODS.map((m) => {
+              const Icon = m.icon
+              const isSelected = method === m.key
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setMethod(m.key)}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    "flex h-12 cursor-pointer items-center justify-center gap-1.5 sm:gap-2 rounded-xl border-2 text-xs sm:text-sm font-black transition-all active:scale-95",
+                    isSelected ? m.active : m.idle,
+                  )}
+                >
+                  <Icon className="size-4 sm:size-5 shrink-0" />
+                  <span className="truncate">{m.label}</span>
+                </button>
+              )
+            })}
+          </div>
+          <Input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0.00"
+            className="h-14 rounded-xl border-2 border-zinc-300 text-center font-mono text-2xl font-black"
+          />
 
+          {/* Split toggle */}
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm font-bold text-zinc-600">
+            <input
+              type="checkbox"
+              checked={split}
+              onChange={(e) => {
+                setSplit(e.target.checked)
+                if (!e.target.checked) setExtraLegs([])
+              }}
+              className="size-4 accent-emerald-600"
+            />
+            Split into more payment types
+          </label>
+
+          {/* Extra payment rows */}
+          {split ? (
+            <div className="flex flex-col gap-2">
+              {extraLegs.map((leg) => (
+                <div key={leg.id} className="flex items-center gap-2">
+                  <select
+                    value={leg.method}
+                    onChange={(e) =>
+                      patchExtra(leg.id, {
+                        method: e.target.value as MethodKey,
+                      })
+                    }
+                    className="h-11 w-24 sm:w-32 shrink-0 rounded-lg border-2 border-zinc-300 bg-white px-2 text-xs sm:text-sm font-black text-zinc-700"
+                  >
+                    {METHODS.map((m) => (
+                      <option key={m.key} value={m.key}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    inputMode="decimal"
+                    value={leg.amount}
+                    onChange={(e) =>
+                      patchExtra(leg.id, { amount: e.target.value })
+                    }
+                    placeholder="0.00"
+                    className="h-11 min-w-0 flex-1 rounded-lg border-2 border-zinc-300 text-center font-mono text-lg font-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExtraLegs((prev) => prev.filter((l) => l.id !== leg.id))
+                    }
+                    className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                    title="Remove"
+                  >
+                    <IconX className="size-4" />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={addExtraLeg}
+                className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-zinc-300 text-sm font-black text-zinc-500 hover:border-emerald-400 hover:text-emerald-600"
+              >
+                <IconPlus className="size-4" />
+                Add payment
+              </button>
+            </div>
+          ) : null}
+
+          {overBy > 0 ? (
+            <p className="text-center text-xs font-black text-rose-600">
+              Total exceeds balance by {formatCents(overBy)}
+            </p>
+          ) : null}
+
+          {/* Settle */}
           <Button
             type="button"
             onClick={() => void settle()}
-            disabled={
-              settling || remaining <= 0 || overBy > 0 || coveredCents <= 0
-            }
+            disabled={settling || remaining <= 0 || totalCents <= 0 || overBy > 0}
             className={cn(
-              "h-12 px-6 flex-1 rounded-xl text-white font-black text-sm gap-2 cursor-pointer shadow-lg transition-all border-2",
-              isFullSettlement
-                ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-700 shadow-emerald-600/30"
-                : "bg-amber-600 hover:bg-amber-700 border-amber-700 shadow-amber-600/30",
+              "h-14 w-full rounded-xl text-white font-black text-base gap-2 cursor-pointer shadow-lg transition-all",
+              isFull
+                ? "bg-emerald-600 hover:bg-emerald-700"
+                : "bg-amber-600 hover:bg-amber-700",
             )}
           >
             <IconCheck className="size-5 shrink-0" />
-            <span className="truncate">
-              {settling
-                ? "Settling…"
-                : coveredCents > 0
-                  ? canSettleDirectly
-                    ? isFullSettlement
-                      ? `Settle Bill · ${formatCents(coveredCents)} (Full)`
-                      : `Charge ${formatCents(coveredCents)} (${formatCents(finalLeftover)} left)`
-                    : isFullSettlement
-                      ? `Send ${formatCents(coveredCents)} for Full Approval`
-                      : `Send ${formatCents(coveredCents)} for Approval`
-                  : "Add a Payment First"}
-            </span>
+            {settling
+              ? "Settling…"
+              : totalCents > 0 && totalCents < remaining
+                ? canSettleDirectly
+                  ? `Charge ${formatCents(totalCents)} — ${formatCents(remaining - totalCents)} bal`
+                  : `Send for approval`
+                : canSettleDirectly
+                  ? "Settle Bill"
+                  : "Send for approval"}
           </Button>
         </div>
       </DialogContent>

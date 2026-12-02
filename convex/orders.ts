@@ -9,6 +9,7 @@ import {
   kes,
   logBillEvent,
   nextNumber,
+  recomputeSalePayment,
   requireBillAccess,
   requireRole,
   resolveActor
@@ -777,6 +778,145 @@ export const wasteOrder = mutation({
   },
 });
 
+// Wastage for a single order item (or part of its quantity) — e.g. one bottle
+// broke, one plate spilled. Mirrors wasteOrder's stock handling per item.
+export const wasteOrderItem = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    orderId: v.id("orders"),
+    itemId: v.id("orderItems"),
+    quantity: v.optional(v.number()),
+    explanation: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, ORDER_ROLES);
+    const explanation = args.explanation.trim();
+    if (!explanation) {
+      throw new ConvexError("An explanation is required for wastage");
+    }
+    const order = await getOrderOrThrow(ctx, args.orderId);
+    if (order.status === "cancelled") {
+      throw new ConvexError("Order is already cancelled");
+    }
+    if (order.status === "closed") {
+      throw new ConvexError("Order is already closed/paid — use return/refund instead");
+    }
+    if (
+      actor.staff.role === "waiter" &&
+      order.openedByStaffId !== actor.staff._id
+    ) {
+      throw new ConvexError("This order belongs to another waiter");
+    }
+    const item = await ctx.db.get("orderItems", args.itemId);
+    if (item === null || item.orderId !== args.orderId) {
+      throw new ConvexError("Order item not found");
+    }
+    if (item.status === "cancelled") {
+      throw new ConvexError("Item is already cancelled");
+    }
+    const qty = args.quantity ?? item.quantity;
+    if (!(qty > 0) || qty > item.quantity + 1e-9) {
+      throw new ConvexError(`Quantity must be between 0 and ${item.quantity}`);
+    }
+
+    const shift = await getOpenShift(ctx, actor.staff._id);
+    const product = await ctx.db.get("products", item.productId);
+    const sale = await ctx.db
+      .query("sales")
+      .withIndex("by_order", (q) => q.eq("orderId", order._id))
+      .unique();
+
+    if (product !== null && product.trackStock) {
+      const shotsPerUnit = item.shotsPerUnit ?? product.shotsPerUnit;
+      const units =
+        item.soldAsShots === true && shotsPerUnit !== undefined
+          ? qty / shotsPerUnit
+          : qty;
+      if (order.status === "dispatched") {
+        // Stock was debited as a sale at dispatch — reclassify to waste.
+        await applyStockMovement(ctx, {
+          productId: item.productId,
+          type: "return",
+          quantity: units,
+          unitCostCents: product.costCents,
+          reason: `Wastage reversal of sale — ${explanation}`,
+          orderId: order._id,
+          saleId: sale?._id,
+          shiftId: shift?._id,
+          createdByStaffId: actor.staff._id,
+        });
+      }
+      await applyStockMovement(ctx, {
+        productId: item.productId,
+        type: "waste",
+        quantity: -units,
+        unitCostCents: product.costCents,
+        reason: `Destroyed before customer took it: ${explanation}`,
+        orderId: order._id,
+        saleId: sale?._id,
+        shiftId: shift?._id,
+        createdByStaffId: actor.staff._id,
+      });
+    }
+
+    const remaining = item.quantity - qty;
+    await ctx.db.patch("orderItems", item._id, {
+      quantity: remaining,
+      ...(remaining <= 1e-9 ? { status: "cancelled" as const } : {}),
+    });
+    await recomputeOrderTotals(ctx, args.orderId);
+
+    const fresh = (await ctx.db.get("orders", args.orderId))!;
+    if (order.status === "dispatched" && sale !== null) {
+      await ctx.db.patch("sales", sale._id, {
+        subtotalCents: fresh.subtotalCents,
+        discountCents: fresh.discountCents,
+        totalCents: fresh.totalCents,
+      });
+      await recomputeSalePayment(ctx, { ...sale, totalCents: fresh.totalCents });
+    }
+
+    // If nothing active remains on the order, close it out like wasteOrder.
+    const items = await ctx.db
+      .query("orderItems")
+      .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
+      .collect();
+    const active = items.filter((i) => i.status !== "cancelled");
+    if (active.length === 0 && fresh.status !== "cancelled") {
+      await ctx.db.patch("orders", args.orderId, { status: "cancelled" });
+      await releaseTableForOrder(ctx, fresh);
+      await syncBillStatus(ctx, fresh.billId, actor.staff._id);
+    }
+
+    if (order.billId !== undefined) {
+      await logBillEvent(ctx, {
+        billId: order.billId,
+        orderId: args.orderId,
+        type: "items_changed",
+        staffId: actor.staff._id,
+        summary: `${order.orderNumber}: wasted ${qty} × ${item.productName} — ${explanation}`,
+      });
+    }
+    await logAudit(ctx, actor, {
+      action: "order.item_wasted",
+      category: "order",
+      tags: ["wastage"],
+      severity: "warning",
+      summary: `${order.orderNumber}: wasted ${qty} × ${item.productName} — ${explanation}`,
+      resourceType: "orders",
+      resourceId: args.orderId,
+      metadata: {
+        itemId: args.itemId,
+        quantity: qty,
+        explanation,
+      },
+    });
+    return null;
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------
@@ -814,6 +954,7 @@ const orderView = v.object({
   type: orderTypeValidator,
   tableNumber: v.optional(v.string()),
   tableId: v.optional(v.id("tables")),
+  tableName: v.optional(v.string()),
   section: v.optional(v.string()),
   customerName: v.optional(v.string()),
   notes: v.optional(v.string()),
@@ -850,7 +991,26 @@ export const myOrders = query({
     // Every order here belongs to the actor — resolve the name once instead
     // of a staffAccounts read per order (was an N+1 on every screen load).
     const waiterName = actor.staff.displayName || actor.staff.username || "?";
-    return orders.map((o) => ({ ...o, waiterName }));
+    // Resolve table labels once per distinct table (not per order).
+    const tableIds = [
+      ...new Set(
+        orders
+          .map((o) => o.tableId)
+          .filter((id): id is Id<"tables"> => id !== undefined),
+      ),
+    ];
+    const tableNames = new Map<Id<"tables">, string>();
+    await Promise.all(
+      tableIds.map(async (id) => {
+        const t = await ctx.db.get("tables", id);
+        if (t?.name !== undefined) tableNames.set(id, t.name);
+      }),
+    );
+    return orders.map((o) => ({
+      ...o,
+      waiterName,
+      tableName: o.tableId !== undefined ? tableNames.get(o.tableId) : undefined,
+    }));
   },
 });
 
@@ -982,8 +1142,16 @@ export const orderDetails = query({
         _creationTime: p._creationTime,
       });
     }
+    const table =
+      order.tableId !== undefined
+        ? await ctx.db.get("tables", order.tableId)
+        : null;
     return {
-      order: { ...order, waiterName: waiter?.displayName ?? waiter?.username ?? "?" },
+      order: {
+        ...order,
+        waiterName: waiter?.displayName ?? waiter?.username ?? "?",
+        tableName: table?.name,
+      },
       items,
       saleId: sale?._id,
       sale: saleView,

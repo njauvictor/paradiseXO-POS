@@ -282,14 +282,21 @@ export const cancelOrderItem = mutation({
     sessionToken: v.optional(v.string()),
     orderId: v.id("orders"),
     itemId: v.id("orderItems"),
+    quantity: v.optional(v.number()),
     reason: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await resolveActor(ctx, args.sessionToken);
-    requireRole(actor, DISPATCH_ROLES);
+    requireRole(actor, [...DISPATCH_ROLES, "waiter"]);
     const order = await ctx.db.get("orders", args.orderId);
     if (order === null) throw new ConvexError("Order not found");
+    if (
+      actor.staff.role === "waiter" &&
+      order.openedByStaffId !== actor.staff._id
+    ) {
+      throw new ConvexError("This order belongs to another waiter");
+    }
     if (order.status !== "sent") {
       throw new ConvexError(
         order.status === "dispatched" || order.status === "closed"
@@ -307,8 +314,19 @@ export const cancelOrderItem = mutation({
     if (item.status === "served") {
       throw new ConvexError("Item already dispatched — use returns instead");
     }
+    const cancelQty = args.quantity ?? item.quantity;
+    if (!(cancelQty > 0) || cancelQty > item.quantity + 1e-9) {
+      throw new ConvexError(`Quantity must be between 0 and ${item.quantity}`);
+    }
+    const isPartial = cancelQty < item.quantity - 1e-9;
 
-    await ctx.db.patch("orderItems", item._id, { status: "cancelled" });
+    await ctx.db.patch(
+      "orderItems",
+      item._id,
+      isPartial
+        ? { quantity: item.quantity - cancelQty }
+        : { status: "cancelled" },
+    );
     await recomputeOrderTotals(ctx, args.orderId);
     const fresh = (await ctx.db.get("orders", args.orderId))!;
 
@@ -356,14 +374,14 @@ export const cancelOrderItem = mutation({
         orderId: args.orderId,
         type: "items_changed",
         staffId: actor.staff._id,
-        summary: `${order.orderNumber}: cancelled ${item.quantity} × ${item.productName}${reasonText}`,
+        summary: `${order.orderNumber}: cancelled ${cancelQty} × ${item.productName}${reasonText}`,
       });
     }
     await logAudit(ctx, actor, {
       action: "order.item_cancelled",
       category: "order",
       severity: "warning",
-      summary: `${order.orderNumber}: cancelled ${item.quantity} × ${item.productName}${reasonText}`,
+      summary: `${order.orderNumber}: cancelled ${cancelQty} × ${item.productName}${reasonText}`,
       resourceType: "orders",
       resourceId: args.orderId,
       metadata: { itemId: args.itemId, reason: args.reason },
@@ -1083,6 +1101,8 @@ export const confirmBillPayment = mutation({
     // When set, only pending payments using these methods are confirmed —
     // lets the counter verify cash and card separately.
     methods: v.optional(v.array(paymentMethodValidator)),
+    // When set, only this single payment is confirmed — one tap per row.
+    paymentId: v.optional(v.id("payments")),
     // Verification details captured at the counter (card auth / M-Pesa SMS).
     payerName: v.optional(v.string()),
     referenceCode: v.optional(v.string()),
@@ -1114,6 +1134,7 @@ export const confirmBillPayment = mutation({
         ...payments.filter(
           (p) =>
             p.status === "pending" &&
+            (args.paymentId === undefined || p._id === args.paymentId) &&
             (args.methods === undefined ||
               args.methods.includes(p.method)),
         ),
@@ -1203,6 +1224,7 @@ export const pendingBillPayments = query({
         v.literal("delivery"),
       ),
       tableNumber: v.optional(v.string()),
+      tableName: v.optional(v.string()),
       section: v.optional(v.string()),
       customerName: v.optional(v.string()),
       waiterName: v.string(),
@@ -1281,12 +1303,18 @@ export const pendingBillPayments = query({
         }
       }
       if (payments.length === 0) continue;
-      const waiter = await ctx.db.get("staffAccounts", bill.openedByStaffId);
+      const [waiter, table] = await Promise.all([
+        ctx.db.get("staffAccounts", bill.openedByStaffId),
+        bill.tableId !== undefined
+          ? ctx.db.get("tables", bill.tableId)
+          : Promise.resolve(null),
+      ]);
       result.push({
         billId: bill._id,
         billNumber: bill.billNumber,
         type: bill.type,
         tableNumber: bill.tableNumber,
+        tableName: table?.name,
         section: bill.section,
         customerName: bill.customerName,
         waiterName: waiter?.displayName ?? waiter?.username ?? "?",

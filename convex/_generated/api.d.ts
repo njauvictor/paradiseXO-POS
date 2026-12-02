@@ -29,6 +29,8 @@ import type * as registers from "../registers.js";
 import type * as roleValidator from "../roleValidator.js";
 import type * as sales from "../sales.js";
 import type * as sections from "../sections.js";
+import type * as seed from "../seed.js";
+import type * as seedCatalogData from "../seedCatalogData.js";
 import type * as shifts from "../shifts.js";
 import type * as staff from "../staff.js";
 import type * as stock from "../stock.js";
@@ -64,6 +66,8 @@ declare const fullApi: ApiFromModules<{
   roleValidator: typeof roleValidator;
   sales: typeof sales;
   sections: typeof sections;
+  seed: typeof seed;
+  seedCatalogData: typeof seedCatalogData;
   shifts: typeof shifts;
   staff: typeof staff;
   stock: typeof stock;

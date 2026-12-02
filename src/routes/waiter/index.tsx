@@ -5,5 +5,5 @@ export const Route = createFileRoute("/waiter/")({
 })
 
 function RouteComponent() {
-  return <Navigate to="/waiter/floor" replace />
+  return <Navigate to="/waiter/bills" replace />
 }

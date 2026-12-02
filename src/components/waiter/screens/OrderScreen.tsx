@@ -1,5 +1,5 @@
 import * as React from "react"
-import { useConvex, useMutation, useQuery } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { ConvexError } from "convex/values"
 import { toast } from "sonner"
 import {
@@ -26,7 +26,6 @@ import { OrderAdjustDialog } from "#/components/pos/OrderAdjustDialog"
 import { DraftCartPanel } from "../components/DraftCartPanel"
 import type { DraftLine } from "../components/DraftCartPanel"
 import { formatCents } from "#/lib/format"
-import { printOrderSlipById } from "#/lib/slipPrint"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "#/lib/utils"
@@ -148,7 +147,6 @@ export function OrderScreen({
     details?.saleId !== undefined &&
     (order?.status === "dispatched" || order?.status === "closed")
 
-  const convex = useConvex()
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     setPending(true)
     try {
@@ -345,13 +343,7 @@ export function OrderScreen({
     void run(
       () => sendToCounter({ sessionToken, orderId }),
       "Order sent to Counter!",
-    ).then((ok) => {
-      if (ok) {
-        void printOrderSlipById(convex, orderId, sessionToken, "ORDER").catch(
-          () => {},
-        )
-      }
-    })
+    )
   }
 
   const handleCancelOrder = () => {

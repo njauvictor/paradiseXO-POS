@@ -2,7 +2,6 @@ import * as React from "react"
 import { Link, useLocation } from "@tanstack/react-router"
 import { useMutation, useQuery } from "convex/react"
 import {
-  IconArmchair,
   IconChefHat,
   IconChevronDown,
   IconCircleCheck,
@@ -14,7 +13,7 @@ import {
 } from "@tabler/icons-react"
 
 import { api } from "../../../convex/_generated/api"
-import type { PosBill, PosTable } from "#/components/pos/posShared"
+import type { PosBill } from "#/components/pos/posShared"
 import { PosPinPad } from "#/components/PosPinPad"
 import { ShiftBar } from "#/components/pos/ShiftBar"
 import { clearPosOperator, getPosOperator } from "#/lib/posOperator"
@@ -135,15 +134,15 @@ export function PosShell({ station, children }: PosShellProps) {
   // Real-time badge indicators
   const sessionToken = unlocked ? operator?.sessionToken : undefined
 
-  const tables = useQuery(
-    api.tables.listTables,
-    isWaiter && sessionToken !== undefined ? { sessionToken } : "skip",
-  ) as PosTable[] | undefined
-
   const bills = useQuery(
     api.bills.listOpenBills,
     sessionToken !== undefined ? { sessionToken } : "skip",
   ) as PosBill[] | undefined
+
+  const incomingTransfers = useQuery(
+    api.bills.listMyPendingBillTransfers,
+    isWaiter && sessionToken !== undefined ? { sessionToken } : "skip",
+  )
 
   const dispatchQueue = useQuery(
     api.orders.counterQueue,
@@ -188,11 +187,8 @@ export function PosShell({ station, children }: PosShellProps) {
     return () => clearTimeout(t)
   }, [unlocked, operator?.sessionExpiresAt, logout])
 
-  const attentionTables = isWaiter
-    ? (tables ?? []).filter((t) => t.status === "attention").length
-    : 0
   const unresolvedBills = (bills ?? []).filter((b) => b.status === "open")
-    .length
+    .length + (isWaiter ? (incomingTransfers?.length ?? 0) : 0)
   const pendingConfirm =
     !isWaiter && resolveStats !== undefined
       ? resolveStats.pendingPayments + resolveStats.pendingReturns
@@ -201,11 +197,19 @@ export function PosShell({ station, children }: PosShellProps) {
   const pendingReturns = !isWaiter ? (returnRequests?.length ?? 0) : 0
 
   const waiterNavItems: NavItem[] = [
-    { to: "/waiter/floor", label: "Tables", icon: IconArmchair, badge: attentionTables },
     { to: "/waiter/bills", label: "Bills", icon: IconReceipt, badge: unresolvedBills },
     { to: "/waiter/order", label: "New Order", icon: IconPlus, isAction: true, clearDraft: true },
   ]
 
+
+  const counterNavItems: NavItem[] = [
+    { to: "/counter/dispatch", label: "Dispatch", icon: IconChefHat, badge: queueLength },
+    { to: "/counter/confirm", label: "Confirm", icon: IconCircleCheck, badge: pendingConfirm },
+    { to: "/counter/bills", label: "Bills", icon: IconReceipt, badge: unresolvedBills },
+    { to: "/counter/order", label: "New Order", icon: IconPlus, isAction: true, clearDraft: true },
+  ]
+
+  const mobileNavItems = isWaiter ? waiterNavItems : counterNavItems
 
   const getNavButtonClasses = (isActive: boolean, isAction = false) =>
     cn(
@@ -222,11 +226,20 @@ export function PosShell({ station, children }: PosShellProps) {
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-zinc-50 text-zinc-900 select-none antialiased">
       {/* Top Header: Station Brand, In-Nav Action Buttons, & Security Controls */}
       <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between border-b border-zinc-300 bg-zinc-50 px-2.5 sm:px-4 shadow-md gap-2">
-        {/* Center: In-Nav Action Buttons (Compact to Fit) */}
+        {/* Mobile Station Title */}
+        {unlocked ? (
+          <div className="flex md:hidden items-center gap-1.5 min-w-0">
+            <span className="inline-flex items-center rounded-lg bg-zinc-900 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white shrink-0">
+              {isWaiter ? "Waiter" : "Counter"}
+            </span>
+          </div>
+        ) : null}
+
+        {/* Center: Desktop In-Nav Action Buttons */}
         {unlocked ? (
           <nav
             className={cn(
-              "flex items-center gap-2 sm:gap-4 overflow-x-auto scrollbar-none min-w-0 flex-1 py-2 px-1",
+              "hidden md:flex items-center gap-2 sm:gap-4 overflow-x-auto scrollbar-none min-w-0 flex-1 py-2 px-1",
               "justify-start",
             )}
           >
@@ -340,9 +353,9 @@ export function PosShell({ station, children }: PosShellProps) {
             {/* Shift register — start/end shift with cash reconciliation */}
             <ShiftBar sessionToken={sessionToken} />
 
-            {/* Counter-only quick actions */}
+            {/* Counter-only quick actions (desktop — mobile uses bottom bar) */}
             {!isWaiter ? (
-              <>
+              <div className="hidden md:flex items-center">
                 {/* New Order */}
                 <Link
                   to="/counter/order"
@@ -356,14 +369,14 @@ export function PosShell({ station, children }: PosShellProps) {
                   <IconPlus className="size-4 stroke-[3] shrink-0" />
                   <span className="hidden sm:inline">New Order</span>
                 </Link>
-              </>
+              </div>
             ) : null}
 
             {/* Operator Chip — name only, matches nav button size/roundness */}
-            <div className="flex h-10 items-center gap-2 rounded-lg border border-zinc-300/80 bg-white/80 px-3 shadow-sm">
+            <div className="flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-lg border border-zinc-300/80 bg-white/80 px-2 sm:px-3 shadow-sm">
               <Link
                 to={shiftPath}
-                className="text-[12px] font-black uppercase tracking-wider text-zinc-700 hover:text-emerald-700 transition-colors truncate max-w-[90px] sm:max-w-[130px]"
+                className="text-[11px] sm:text-[12px] font-black uppercase tracking-wider text-zinc-700 hover:text-emerald-700 transition-colors truncate max-w-[72px] sm:max-w-[130px]"
               >
                 {operator.displayName}
               </Link>
@@ -426,11 +439,12 @@ export function PosShell({ station, children }: PosShellProps) {
             <Button
               variant="destructive"
               size="sm"
-              className="h-10 gap-2 rounded-xl bg-red-600 px-5 text-xs font-black text-white hover:bg-red-500 active:scale-95 cursor-pointer"
+              className="h-9 sm:h-10 gap-1.5 rounded-xl bg-red-600 px-2.5 sm:px-5 text-xs font-black text-white hover:bg-red-500 active:scale-95 cursor-pointer"
               onClick={logout}
+              title="Lock terminal"
             >
               <IconLock className="size-4" />
-              <span>Lock</span>
+              <span className="hidden sm:inline">Lock</span>
             </Button>
           </div>
         ) : (
@@ -446,11 +460,62 @@ export function PosShell({ station, children }: PosShellProps) {
 
       {/* Main Workspace Area */}
       {unlocked ? (
-        <main className="flex flex-1 flex-col overflow-hidden bg-zinc-50 text-zinc-900 min-h-0">
-          <div className="flex h-full w-full flex-1 flex-col p-2.5 sm:p-4 min-h-0 overflow-y-auto">
-            {children}
-          </div>
-        </main>
+        <>
+          <main className="flex flex-1 flex-col overflow-hidden bg-zinc-50 text-zinc-900 min-h-0">
+            <div className="flex h-full w-full flex-1 flex-col p-2.5 sm:p-4 min-h-0 overflow-y-auto">
+              {children}
+            </div>
+          </main>
+
+          {/* Mobile Bottom Navigation Bar */}
+          <nav
+            aria-label="Mobile navigation"
+            className={cn(
+              "md:hidden grid shrink-0 gap-1 border-t border-zinc-300 bg-white/95 backdrop-blur-sm px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] z-40",
+              isWaiter ? "grid-cols-2" : "grid-cols-4",
+            )}
+          >
+            {mobileNavItems.map((item) => {
+              const Icon = item.icon
+              const active = pathname === item.to || pathname.startsWith(`${item.to}/`)
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  search={
+                    item.clearDraft
+                      ? ({ nonce: Date.now() } as never)
+                      : undefined
+                  }
+                  onClick={item.clearDraft ? clearOrderDraft : undefined}
+                  className={cn(
+                    "relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 px-1 text-[10px] font-black uppercase tracking-wide transition-all active:scale-95",
+                    active
+                      ? "bg-emerald-500 text-white! shadow-md shadow-emerald-500/25"
+                      : item.isAction
+                        ? "bg-orange-500/10 text-orange-600"
+                        : "text-zinc-600 hover:bg-zinc-100",
+                  )}
+                >
+                  <div className="relative">
+                    <Icon className="size-5 shrink-0" />
+                    {(item.badge ?? 0) > 0 ? (
+                      <span
+                        className={cn(
+                          "absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-black shadow-xs",
+                          active ? "bg-white text-red-600" : "bg-red-600 text-white",
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="truncate max-w-full leading-none">{item.label}</span>
+                </Link>
+              )
+            })}
+          </nav>
+        </>
       ) : (
         <main
           className="relative flex flex-1 flex-col items-center justify-center bg-cover bg-center bg-no-repeat bg-fixed p-4"

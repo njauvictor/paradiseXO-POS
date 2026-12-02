@@ -4,7 +4,6 @@ import {
   IconBan,
   IconMinus,
   IconPlus,
-  IconPrinter,
   IconReceipt,
   IconSend,
   IconTrash,
@@ -13,7 +12,6 @@ import {
 } from "@tabler/icons-react"
 import type { PosOrderDetails, PosProduct } from "#/components/pos/posShared"
 import { formatCents } from "#/lib/format"
-import { printOrderSlip } from "#/lib/slipPrint"
 import { ORDER_STATUS_CONFIG } from "../waiterTypes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -105,17 +103,6 @@ export function OrderCartPanel({
         </div>
 
         <div className="flex items-center gap-1">
-          {details != null ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              title="Print order slip"
-              onClick={() => printOrderSlip(details, "ORDER")}
-              className="size-8 rounded-full text-muted-foreground hover:text-foreground"
-            >
-              <IconPrinter className="size-4" />
-            </Button>
-          ) : null}
           {onClose ? (
             <Button
               variant="ghost"

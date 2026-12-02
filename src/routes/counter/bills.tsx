@@ -1,7 +1,7 @@
 import * as React from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "convex/react"
-import { IconReceipt, IconSearch } from "@tabler/icons-react"
+import { IconAdjustmentsHorizontal, IconReceipt, IconSearch } from "@tabler/icons-react"
 
 import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
@@ -11,6 +11,7 @@ import {
   useSessionToken,
 } from "#/components/pos/posShared"
 import { getPosOperator } from "#/lib/posOperator"
+import { cn } from "#/lib/utils"
 import { PosBillCard } from "#/components/pos/PosBillCard"
 import { BillSettleDialog } from "#/components/pos/SettleBill/BillSettleDialog"
 import {
@@ -19,6 +20,7 @@ import {
   DEFAULT_BILL_FILTERS,
   useBillFilters,
 } from "#/components/pos/BillFilters"
+import { hasDateHourFilter } from "#/components/pos/DateHourFilter"
 import { Input } from "@/components/ui/input"
 
 export const Route = createFileRoute("/counter/bills")({
@@ -42,14 +44,35 @@ function RouteComponent() {
     sessionToken !== undefined ? { sessionToken } : "skip",
   ) as PosPendingBill[] | undefined
 
+  const pendingTransfers = useQuery(
+    api.bills.listPendingBillTransfers,
+    sessionToken !== undefined ? { sessionToken } : "skip",
+  )
+
   const pendingByBill = React.useMemo(() => {
     const map = new Map<string, number>()
     for (const p of pending ?? []) map.set(p.billId, p.pendingCents)
     return map
   }, [pending])
 
+  const pendingTransferByBill = React.useMemo(() => {
+    const map = new Map<
+      string,
+      { _id: Id<"billTransfers">; toWaiterName: string; fromWaiterName: string }
+    >()
+    for (const t of pendingTransfers ?? []) map.set(t.billId, t)
+    return map
+  }, [pendingTransfers])
+
   const [search, setSearch] = React.useState("")
+  const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false)
   const { filters, update } = useBillFilters()
+  const activeFilterCount =
+    (filters.status !== "all" ? 1 : 0) +
+    (filters.scope !== "all" ? 1 : 0) +
+    (filters.dateRange !== "all" ? 1 : 0) +
+    (filters.payState !== "all" ? 1 : 0) +
+    (hasDateHourFilter(filters) ? 1 : 0)
   const [expandedBillId, setExpandedBillId] = React.useState<Id<"bills"> | null>(null)
   const [payingBill, setPayingBill] = React.useState<{
     bill: PosBill
@@ -94,33 +117,71 @@ function RouteComponent() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* Search + Filters — single row */}
-      <div className="flex items-start gap-2 overflow-x-auto pb-1">
-        <div className="relative w-44 shrink-0 sm:w-56">
-          <IconSearch className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-600" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search bills…"
-            className="h-9 rounded-lg bg-white border-zinc-300 pl-9 pr-3 text-zinc-900 placeholder:text-zinc-500 font-medium text-[11px]"
-          />
+      {/* Search + Filters */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0 sm:flex-none sm:w-64">
+            <IconSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-500" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search bills by #, table, guest…"
+              className="h-10 sm:h-9 rounded-lg bg-white border-zinc-300 pl-9 pr-3 text-zinc-900 placeholder:text-zinc-400 font-medium text-xs"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((o) => !o)}
+            className={cn(
+              "sm:hidden flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-black transition-colors",
+              mobileFiltersOpen || activeFilterCount > 0
+                ? "border-orange-500/50 bg-orange-500/10 text-orange-700"
+                : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50",
+            )}
+          >
+            <IconAdjustmentsHorizontal className="size-4" />
+            <span>Filter</span>
+            {activeFilterCount > 0 ? (
+              <span className="flex size-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white!">
+                {activeFilterCount}
+              </span>
+            ) : null}
+          </button>
+
+          <div className="hidden sm:flex items-start">
+            <BillFilterBar
+              filters={filters}
+              onChange={update}
+              showScope
+              collapsible
+              onClear={() => {
+                update(DEFAULT_BILL_FILTERS)
+                setSearch("")
+              }}
+            />
+          </div>
+
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-3 py-1 text-xs font-black text-amber-700">
+            <span className="size-1.5 animate-pulse rounded-full bg-amber-400" />
+            {filteredBills.length}
+          </span>
         </div>
 
-        <BillFilterBar
-          filters={filters}
-          onChange={update}
-          showScope
-          collapsible
-          onClear={() => {
-            update(DEFAULT_BILL_FILTERS)
-            setSearch("")
-          }}
-        />
-
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-3 py-1 text-xs font-black text-amber-700">
-          <span className="size-1.5 animate-pulse rounded-full bg-amber-400" />
-          {filteredBills.length}
-        </span>
+        {mobileFiltersOpen ? (
+          <div className="sm:hidden rounded-xl border border-zinc-200 bg-white p-2.5 shadow-sm overflow-x-auto">
+            <BillFilterBar
+              filters={filters}
+              onChange={update}
+              showScope
+              collapsible
+              onClear={() => {
+                update(DEFAULT_BILL_FILTERS)
+                setSearch("")
+              }}
+            />
+          </div>
+        ) : null}
       </div>
 
       {/* Bills Cards Grid */}
@@ -151,6 +212,7 @@ function RouteComponent() {
                   setExpandedBillId((cur) => (cur === bill._id ? null : bill._id))
                 }
                 pendingCents={pendingByBill.get(bill._id) ?? 0}
+                pendingTransfer={pendingTransferByBill.get(bill._id)}
                 // Split/combine/transfer dialogs must only target open bills.
                 allBills={openBills}
                 onOpenOrder={() => {
