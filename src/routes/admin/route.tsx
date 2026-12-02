@@ -12,6 +12,7 @@ import { SiteHeader } from '#/components/site-header'
 import { Toaster } from '@/components/ui/sonner'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { requireAdmin } from '#/lib/server/admin-auth'
+import { DeviceGate } from '#/components/DeviceGate'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async () => {
@@ -44,7 +45,9 @@ function RouteComponent() {
       </Unauthenticated>
       <Authenticated>
         <AdminGuard>
-          <AdminShell />
+          <DeviceGate>
+            <AdminShell />
+          </DeviceGate>
         </AdminGuard>
       </Authenticated>
     </>

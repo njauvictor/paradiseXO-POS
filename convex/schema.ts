@@ -770,4 +770,33 @@ export default defineSchema({
     .index("by_checkoutRequestId", ["checkoutRequestId"])
     .index("by_transId", ["transId"])
     .index("by_phone", ["phone"]),
+
+  // Registered POS devices — approve-first access control. The raw secret is
+  // never stored; only its SHA-256 hash. allowedRoutes gates which POS
+  // prefixes (/waiter, /counter, /admin, /supervisor) the device may open.
+  devices: defineTable({
+    deviceId: v.string(),
+    deviceSecretHash: v.string(),
+    deviceName: v.string(),
+    deviceType: v.union(
+      v.literal("counter_terminal"),
+      v.literal("waiter_mobile"),
+      v.literal("admin_workstation"),
+      v.literal("other"),
+    ),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("approved"),
+      v.literal("revoked"),
+    ),
+    allowedRoutes: v.array(v.string()),
+    // When non-empty, only these staff accounts may PIN-in on this device.
+    assignedStaffIds: v.optional(v.array(v.id("staffAccounts"))),
+    userAgent: v.optional(v.string()),
+    approvedByUserId: v.optional(v.id("users")),
+    approvedAt: v.optional(v.number()),
+    lastSeenAt: v.optional(v.number()),
+  })
+    .index("by_deviceId", ["deviceId"])
+    .index("by_status", ["status"]),
 });

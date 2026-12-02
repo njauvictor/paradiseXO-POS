@@ -88,21 +88,23 @@ function HomePage() {
             </span>
           </Link>
           <nav className="flex items-center gap-1.5 sm:gap-2">
-            {PORTALS.map((p) => (
-              <Link
-                key={p.to}
-                to={p.to}
-                className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 sm:px-3 sm:text-sm"
-              >
-                {p.title}
-              </Link>
-            ))}
+            <div className="hidden items-center gap-1 md:flex">
+              {PORTALS.map((p) => (
+                <Link
+                  key={p.to}
+                  to={p.to}
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 sm:px-3 sm:text-sm"
+                >
+                  {p.title}
+                </Link>
+              ))}
+            </div>
             <Link
               to="/login"
               className="ml-1 flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-zinc-950 shadow-lg shadow-emerald-500/20 transition-colors hover:bg-emerald-400 sm:text-sm"
             >
               <IconLogin className="size-4" />
-              Sign in
+              <span className="hidden sm:inline">Sign in</span>
             </Link>
           </nav>
         </div>
@@ -115,7 +117,7 @@ function HomePage() {
           style={{ backgroundImage: "url('/bar.webp')" }}
         />
         <div className="absolute inset-0 bg-zinc-950/80" />
-        <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-20 pt-20 text-center sm:px-6 sm:pt-28">
+        <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-14 pt-14 text-center sm:px-6 sm:pb-20 sm:pt-28">
           <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-[11px] font-black uppercase tracking-[0.2em] text-emerald-400">
             <span className="size-1.5 animate-pulse rounded-full bg-orange-400" />
             Point of sale · bars &amp; restaurants
@@ -150,7 +152,7 @@ function HomePage() {
       </section>
 
       {/* Portals */}
-      <section className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <section className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-16">
         <div className="mb-8 text-center">
           <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
             Choose your terminal

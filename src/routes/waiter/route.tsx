@@ -1,5 +1,6 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router"
 import { PosShell } from "#/components/pos/PosShell"
+import { DeviceGate } from "#/components/DeviceGate"
 import { api } from "../../../convex/_generated/api"
 import { convex } from "#/lib/convexClient"
 import { getPosOperator } from "#/lib/posOperator"
@@ -30,8 +31,10 @@ export const Route = createFileRoute("/waiter")({
 
 function RouteComponent() {
   return (
-    <PosShell station="waiter">
-      <Outlet />
-    </PosShell>
+    <DeviceGate>
+      <PosShell station="waiter">
+        <Outlet />
+      </PosShell>
+    </DeviceGate>
   )
 }

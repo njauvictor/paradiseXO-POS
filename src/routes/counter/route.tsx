@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router"
 import { PosShell } from "#/components/pos/PosShell"
+import { DeviceGate } from "#/components/DeviceGate"
 import { api } from "../../../convex/_generated/api"
 import { convex } from "#/lib/convexClient"
 import { getPosOperator } from "#/lib/posOperator"
@@ -43,8 +44,10 @@ function RouteComponent() {
   }, [pathname])
 
   return (
-    <PosShell station="counter">
-      <Outlet />
-    </PosShell>
+    <DeviceGate>
+      <PosShell station="counter">
+        <Outlet />
+      </PosShell>
+    </DeviceGate>
   )
 }

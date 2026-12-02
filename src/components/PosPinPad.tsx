@@ -5,6 +5,7 @@ import { DeleteIcon, RefreshCwIcon } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { PosOperator } from "#/lib/posOperator";
 import { setPosOperator } from "#/lib/posOperator";
+import { getDeviceCredentials } from "#/lib/device";
 import { firstZodMessage, pinSchema } from "#/lib/validation";
 import { Button } from "#/components/ui/button";
 import {
@@ -101,9 +102,12 @@ export function PosPinPad({
     }
     setPending(true);
     try {
+      const deviceCreds = getDeviceCredentials()
       const result = await verifyPin({
         pin: parsed.data,
         expectedRole: expectedRole as PinExpectedRole | undefined,
+        deviceId: deviceCreds?.deviceId,
+        deviceSecret: deviceCreds?.secret,
       });
       if (result.success) {
         const operator = result.operator;
@@ -219,7 +223,10 @@ export function PosPinPad({
     onBlur={refocus}
   />
 </div>
-        <div className="grid w-full grid-cols-3 gap-2">
+        {/* On-screen keypad is desktop-only — on mobile the invisible input
+            already summons the native numeric keypad, and showing both
+            clutters the screen. */}
+        <div className="hidden w-full grid-cols-3 gap-2 sm:grid">
           {KEYS.map((key) => (
             <Button
               key={key}

@@ -16,6 +16,7 @@ import type * as authz from "../authz.js";
 import type * as bills from "../bills.js";
 import type * as catalog from "../catalog.js";
 import type * as currentUser from "../currentUser.js";
+import type * as devices from "../devices.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
 import type * as mpesa from "../mpesa.js";
@@ -53,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   bills: typeof bills;
   catalog: typeof catalog;
   currentUser: typeof currentUser;
+  devices: typeof devices;
   http: typeof http;
   lib: typeof lib;
   mpesa: typeof mpesa;

@@ -15,6 +15,9 @@ import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as AnotherPageRouteImport } from './routes/anotherPage'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CounterRouteRouteImport } from './routes/counter/route'
+import { Route as DeviceClaimRouteImport } from './routes/device-claim'
+import { Route as DeviceEnrollmentRouteImport } from './routes/device-enrollment'
+import { Route as DevicePendingRouteImport } from './routes/device-pending'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PasswordResetRouteImport } from './routes/password-reset'
 import { Route as SignUpRouteImport } from './routes/signUp'
@@ -36,6 +39,7 @@ import { Route as AdminRegistersRouteImport } from './routes/admin/registers'
 import { Route as AdminSalesRouteImport } from './routes/admin/sales'
 import { Route as AdminShiftsRouteImport } from './routes/admin/shifts'
 import { Route as AdminStockRouteImport } from './routes/admin/stock'
+import { Route as AdminSuperAdminRouteImport } from './routes/admin/super-admin'
 import { Route as AdminSuppliersRouteImport } from './routes/admin/suppliers'
 import { Route as AdminTablesRouteImport } from './routes/admin/tables'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
@@ -55,6 +59,7 @@ import { Route as WaiterBillsRouteImport } from './routes/waiter/bills'
 import { Route as WaiterOrderRouteImport } from './routes/waiter/order'
 import { Route as WaiterOrdersRouteImport } from './routes/waiter/orders'
 import { Route as WaiterShiftRouteImport } from './routes/waiter/shift'
+import { Route as AdminAllowedDevicesIndexRouteImport } from './routes/admin/allowed-devices/index'
 import { Route as AdminInvoicesIndexRouteImport } from './routes/admin/invoices/index'
 
 const IndexRoute = IndexRouteImport.update({
@@ -85,6 +90,21 @@ const ContactRoute = ContactRouteImport.update({
 const CounterRouteRoute = CounterRouteRouteImport.update({
   id: '/counter',
   path: '/counter',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceClaimRoute = DeviceClaimRouteImport.update({
+  id: '/device-claim',
+  path: '/device-claim',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceEnrollmentRoute = DeviceEnrollmentRouteImport.update({
+  id: '/device-enrollment',
+  path: '/device-enrollment',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevicePendingRoute = DevicePendingRouteImport.update({
+  id: '/device-pending',
+  path: '/device-pending',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -192,6 +212,11 @@ const AdminStockRoute = AdminStockRouteImport.update({
   path: '/stock',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminSuperAdminRoute = AdminSuperAdminRouteImport.update({
+  id: '/super-admin',
+  path: '/super-admin',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminSuppliersRoute = AdminSuppliersRouteImport.update({
   id: '/suppliers',
   path: '/suppliers',
@@ -287,6 +312,12 @@ const WaiterShiftRoute = WaiterShiftRouteImport.update({
   path: '/shift',
   getParentRoute: () => WaiterRouteRoute,
 } as any)
+const AdminAllowedDevicesIndexRoute =
+  AdminAllowedDevicesIndexRouteImport.update({
+    id: '/allowed-devices/',
+    path: '/allowed-devices/',
+    getParentRoute: () => AdminRouteRoute,
+  } as any)
 const AdminInvoicesIndexRoute = AdminInvoicesIndexRouteImport.update({
   id: '/invoices/',
   path: '/invoices/',
@@ -301,6 +332,9 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/anotherPage': typeof AnotherPageRoute
   '/contact': typeof ContactRoute
+  '/device-claim': typeof DeviceClaimRoute
+  '/device-enrollment': typeof DeviceEnrollmentRoute
+  '/device-pending': typeof DevicePendingRoute
   '/login': typeof LoginRoute
   '/password-reset': typeof PasswordResetRoute
   '/signUp': typeof SignUpRoute
@@ -320,6 +354,7 @@ export interface FileRoutesByFullPath {
   '/admin/sales': typeof AdminSalesRoute
   '/admin/shifts': typeof AdminShiftsRoute
   '/admin/stock': typeof AdminStockRoute
+  '/admin/super-admin': typeof AdminSuperAdminRoute
   '/admin/suppliers': typeof AdminSuppliersRoute
   '/admin/tables': typeof AdminTablesRoute
   '/admin/users': typeof AdminUsersRoute
@@ -340,6 +375,7 @@ export interface FileRoutesByFullPath {
   '/skills/': typeof SkillsIndexRoute
   '/supervisor/': typeof SupervisorIndexRoute
   '/waiter/': typeof WaiterIndexRoute
+  '/admin/allowed-devices/': typeof AdminAllowedDevicesIndexRoute
   '/admin/invoices/': typeof AdminInvoicesIndexRoute
 }
 export interface FileRoutesByTo {
@@ -347,6 +383,9 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/anotherPage': typeof AnotherPageRoute
   '/contact': typeof ContactRoute
+  '/device-claim': typeof DeviceClaimRoute
+  '/device-enrollment': typeof DeviceEnrollmentRoute
+  '/device-pending': typeof DevicePendingRoute
   '/login': typeof LoginRoute
   '/password-reset': typeof PasswordResetRoute
   '/signUp': typeof SignUpRoute
@@ -366,6 +405,7 @@ export interface FileRoutesByTo {
   '/admin/sales': typeof AdminSalesRoute
   '/admin/shifts': typeof AdminShiftsRoute
   '/admin/stock': typeof AdminStockRoute
+  '/admin/super-admin': typeof AdminSuperAdminRoute
   '/admin/suppliers': typeof AdminSuppliersRoute
   '/admin/tables': typeof AdminTablesRoute
   '/admin/users': typeof AdminUsersRoute
@@ -386,6 +426,7 @@ export interface FileRoutesByTo {
   '/skills': typeof SkillsIndexRoute
   '/supervisor': typeof SupervisorIndexRoute
   '/waiter': typeof WaiterIndexRoute
+  '/admin/allowed-devices': typeof AdminAllowedDevicesIndexRoute
   '/admin/invoices': typeof AdminInvoicesIndexRoute
 }
 export interface FileRoutesById {
@@ -397,6 +438,9 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/anotherPage': typeof AnotherPageRoute
   '/contact': typeof ContactRoute
+  '/device-claim': typeof DeviceClaimRoute
+  '/device-enrollment': typeof DeviceEnrollmentRoute
+  '/device-pending': typeof DevicePendingRoute
   '/login': typeof LoginRoute
   '/password-reset': typeof PasswordResetRoute
   '/signUp': typeof SignUpRoute
@@ -416,6 +460,7 @@ export interface FileRoutesById {
   '/admin/sales': typeof AdminSalesRoute
   '/admin/shifts': typeof AdminShiftsRoute
   '/admin/stock': typeof AdminStockRoute
+  '/admin/super-admin': typeof AdminSuperAdminRoute
   '/admin/suppliers': typeof AdminSuppliersRoute
   '/admin/tables': typeof AdminTablesRoute
   '/admin/users': typeof AdminUsersRoute
@@ -436,6 +481,7 @@ export interface FileRoutesById {
   '/skills/': typeof SkillsIndexRoute
   '/supervisor/': typeof SupervisorIndexRoute
   '/waiter/': typeof WaiterIndexRoute
+  '/admin/allowed-devices/': typeof AdminAllowedDevicesIndexRoute
   '/admin/invoices/': typeof AdminInvoicesIndexRoute
 }
 export interface FileRouteTypes {
@@ -448,6 +494,9 @@ export interface FileRouteTypes {
     | '/about'
     | '/anotherPage'
     | '/contact'
+    | '/device-claim'
+    | '/device-enrollment'
+    | '/device-pending'
     | '/login'
     | '/password-reset'
     | '/signUp'
@@ -467,6 +516,7 @@ export interface FileRouteTypes {
     | '/admin/sales'
     | '/admin/shifts'
     | '/admin/stock'
+    | '/admin/super-admin'
     | '/admin/suppliers'
     | '/admin/tables'
     | '/admin/users'
@@ -487,6 +537,7 @@ export interface FileRouteTypes {
     | '/skills/'
     | '/supervisor/'
     | '/waiter/'
+    | '/admin/allowed-devices/'
     | '/admin/invoices/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -494,6 +545,9 @@ export interface FileRouteTypes {
     | '/about'
     | '/anotherPage'
     | '/contact'
+    | '/device-claim'
+    | '/device-enrollment'
+    | '/device-pending'
     | '/login'
     | '/password-reset'
     | '/signUp'
@@ -513,6 +567,7 @@ export interface FileRouteTypes {
     | '/admin/sales'
     | '/admin/shifts'
     | '/admin/stock'
+    | '/admin/super-admin'
     | '/admin/suppliers'
     | '/admin/tables'
     | '/admin/users'
@@ -533,6 +588,7 @@ export interface FileRouteTypes {
     | '/skills'
     | '/supervisor'
     | '/waiter'
+    | '/admin/allowed-devices'
     | '/admin/invoices'
   id:
     | '__root__'
@@ -543,6 +599,9 @@ export interface FileRouteTypes {
     | '/about'
     | '/anotherPage'
     | '/contact'
+    | '/device-claim'
+    | '/device-enrollment'
+    | '/device-pending'
     | '/login'
     | '/password-reset'
     | '/signUp'
@@ -562,6 +621,7 @@ export interface FileRouteTypes {
     | '/admin/sales'
     | '/admin/shifts'
     | '/admin/stock'
+    | '/admin/super-admin'
     | '/admin/suppliers'
     | '/admin/tables'
     | '/admin/users'
@@ -582,6 +642,7 @@ export interface FileRouteTypes {
     | '/skills/'
     | '/supervisor/'
     | '/waiter/'
+    | '/admin/allowed-devices/'
     | '/admin/invoices/'
   fileRoutesById: FileRoutesById
 }
@@ -593,6 +654,9 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AnotherPageRoute: typeof AnotherPageRoute
   ContactRoute: typeof ContactRoute
+  DeviceClaimRoute: typeof DeviceClaimRoute
+  DeviceEnrollmentRoute: typeof DeviceEnrollmentRoute
+  DevicePendingRoute: typeof DevicePendingRoute
   LoginRoute: typeof LoginRoute
   PasswordResetRoute: typeof PasswordResetRoute
   SignUpRoute: typeof SignUpRoute
@@ -643,6 +707,27 @@ declare module '@tanstack/react-router' {
       path: '/counter'
       fullPath: '/counter'
       preLoaderRoute: typeof CounterRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-claim': {
+      id: '/device-claim'
+      path: '/device-claim'
+      fullPath: '/device-claim'
+      preLoaderRoute: typeof DeviceClaimRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-enrollment': {
+      id: '/device-enrollment'
+      path: '/device-enrollment'
+      fullPath: '/device-enrollment'
+      preLoaderRoute: typeof DeviceEnrollmentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device-pending': {
+      id: '/device-pending'
+      path: '/device-pending'
+      fullPath: '/device-pending'
+      preLoaderRoute: typeof DevicePendingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -792,6 +877,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminStockRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/super-admin': {
+      id: '/admin/super-admin'
+      path: '/super-admin'
+      fullPath: '/admin/super-admin'
+      preLoaderRoute: typeof AdminSuperAdminRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/suppliers': {
       id: '/admin/suppliers'
       path: '/suppliers'
@@ -925,6 +1017,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WaiterShiftRouteImport
       parentRoute: typeof WaiterRouteRoute
     }
+    '/admin/allowed-devices/': {
+      id: '/admin/allowed-devices/'
+      path: '/allowed-devices'
+      fullPath: '/admin/allowed-devices/'
+      preLoaderRoute: typeof AdminAllowedDevicesIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/invoices/': {
       id: '/admin/invoices/'
       path: '/invoices'
@@ -952,10 +1051,12 @@ interface AdminRouteRouteChildren {
   AdminSalesRoute: typeof AdminSalesRoute
   AdminShiftsRoute: typeof AdminShiftsRoute
   AdminStockRoute: typeof AdminStockRoute
+  AdminSuperAdminRoute: typeof AdminSuperAdminRoute
   AdminSuppliersRoute: typeof AdminSuppliersRoute
   AdminTablesRoute: typeof AdminTablesRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminAllowedDevicesIndexRoute: typeof AdminAllowedDevicesIndexRoute
   AdminInvoicesIndexRoute: typeof AdminInvoicesIndexRoute
 }
 
@@ -976,10 +1077,12 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminSalesRoute: AdminSalesRoute,
   AdminShiftsRoute: AdminShiftsRoute,
   AdminStockRoute: AdminStockRoute,
+  AdminSuperAdminRoute: AdminSuperAdminRoute,
   AdminSuppliersRoute: AdminSuppliersRoute,
   AdminTablesRoute: AdminTablesRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminAllowedDevicesIndexRoute: AdminAllowedDevicesIndexRoute,
   AdminInvoicesIndexRoute: AdminInvoicesIndexRoute,
 }
 
@@ -1041,6 +1144,9 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AnotherPageRoute: AnotherPageRoute,
   ContactRoute: ContactRoute,
+  DeviceClaimRoute: DeviceClaimRoute,
+  DeviceEnrollmentRoute: DeviceEnrollmentRoute,
+  DevicePendingRoute: DevicePendingRoute,
   LoginRoute: LoginRoute,
   PasswordResetRoute: PasswordResetRoute,
   SignUpRoute: SignUpRoute,

@@ -19,6 +19,8 @@ import {
   IconHistory,
   IconCalculator,
   IconReportMoney,
+  IconDevices,
+  IconShieldLock,
 } from "@tabler/icons-react"
 import type { Icon } from "@tabler/icons-react"
 
@@ -59,6 +61,12 @@ const data: { navMain: { title: string; url: string; icon: Icon }[] } = {
   ],
 }
 
+// Super-admin-only entries — hidden from regular admin accounts.
+const superAdminNav: { title: string; url: string; icon: Icon }[] = [
+  { title: "Super Admin", url: "/admin/super-admin", icon: IconShieldLock },
+  { title: "Allowed Devices", url: "/admin/allowed-devices", icon: IconDevices },
+]
+
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const profile = useQuery(api.staff.myProfile)
   const user = {
@@ -84,7 +92,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
+        <NavMain
+          items={
+            profile?.role === "super-admin"
+              ? [...data.navMain, ...superAdminNav]
+              : data.navMain
+          }
+        />
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={user} />

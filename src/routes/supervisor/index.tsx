@@ -1,4 +1,5 @@
 import { PosScreen } from '#/components/PosScreen'
+import { DeviceGate } from '#/components/DeviceGate'
 import { createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/supervisor/')({
@@ -7,8 +8,10 @@ export const Route = createFileRoute('/supervisor/')({
 
 function RouteComponent() {
   return (
-    <PosScreen title="Supervisor POS" role="supervisor">
-      Supervisor screen coming soon.
-    </PosScreen>
+    <DeviceGate>
+      <PosScreen title="Supervisor POS" role="supervisor">
+        Supervisor screen coming soon.
+      </PosScreen>
+    </DeviceGate>
   );
 }

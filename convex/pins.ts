@@ -10,6 +10,7 @@ import {
   newSessionToken,
   SESSION_TTL_MS,
 } from "./lib";
+import { requireValidDevice } from "./devices";
 import { logAudit } from "./audit";
 
 const MIN_PIN_LENGTH = 4;
@@ -105,9 +106,14 @@ export const verifyPin = mutation({
     // provided, a valid PIN for a different role is refused so a waiter
     // can't unlock a counter terminal (or vice versa).
     expectedRole: v.optional(roleValidator),
+    // Device credentials from the approve-first device gate. When provided,
+    // the device must be approved and — if bound — assigned to this staff
+    // member before the PIN is accepted.
+    deviceId: v.optional(v.string()),
+    deviceSecret: v.optional(v.string()),
   },
   returns: verifyResult,
-  handler: async (ctx, { pin, expectedRole }) => {
+  handler: async (ctx, { pin, expectedRole, deviceId, deviceSecret }) => {
     if (!PIN_PATTERN.test(pin)) {
       await logAudit(ctx, null, {
         action: "auth.login_failed",
@@ -153,6 +159,42 @@ export const verifyPin = mutation({
         metadata: { reason: "unknown_pin" },
       });
       return { success: false as const };
+    }
+
+    // Device binding: when the terminal presents device credentials, the
+    // device must be approved and — if an admin bound it to specific staff —
+    // this account must be on that list.
+    if (deviceId !== undefined && deviceSecret !== undefined) {
+      const device = await requireValidDevice(ctx, deviceId, deviceSecret);
+      const bound =
+        device !== null &&
+        device.status === "approved" &&
+        device.assignedStaffIds !== undefined &&
+        device.assignedStaffIds.length > 0
+          ? device.assignedStaffIds
+          : null;
+      if (device === null || device.status !== "approved") {
+        await recordPinFailure(ctx);
+        await logAudit(ctx, null, {
+          action: "auth.login_failed",
+          category: "auth",
+          severity: "warning",
+          summary: "PIN rejected — unapproved device",
+          metadata: { reason: "device_not_approved", deviceId },
+        });
+        return { success: false as const };
+      }
+      if (bound !== null && !bound.includes(account._id)) {
+        await recordPinFailure(ctx);
+        await logAudit(ctx, account, {
+          action: "auth.login_failed",
+          category: "auth",
+          severity: "warning",
+          summary: `Valid PIN refused — device "${device.deviceName}" not assigned to ${account.displayName || account.username}`,
+          metadata: { reason: "device_staff_mismatch", deviceId },
+        });
+        return { success: false as const, wrongTerminal: true as const };
+      }
     }
 
     // Wrong station: the PIN is valid but belongs to a different role.

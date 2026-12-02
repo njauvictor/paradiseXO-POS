@@ -39,10 +39,10 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "#/lib/utils"
 import { TransferBillDialog } from "#/components/pos/TransferBillDialog"
-import {
-  OrderItemActionDialog,
-  type OrderItemActionOrder,
-  type OrderItemActionTarget,
+import { OrderItemActionDialog } from "#/components/pos/OrderItemActionDialog"
+import type {
+  OrderItemActionOrder,
+  OrderItemActionTarget,
 } from "#/components/pos/OrderItemActionDialog"
 
 const EVENT_META: Record<
