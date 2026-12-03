@@ -19,7 +19,7 @@ import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import { formatCents, formatDateTime } from "#/lib/format"
 import { cn } from "#/lib/utils"
-import { printDispatchAndOrderSlipsById } from "#/lib/slipPrint"
+import { printDispatchBatchByIds } from "#/lib/slipPrint"
 import type {
   PosOrder,
   PosOrderItem,
@@ -149,6 +149,7 @@ export function DispatchQueue({
     setPendingAll(true)
     const attempted = targets.reduce((s, t) => s + t.itemIds.length, 0)
     let ok = 0
+    const dispatchedOrderIds: Id<"orders">[] = []
     try {
       for (const t of targets) {
         try {
@@ -158,10 +159,18 @@ export function DispatchQueue({
             itemIds: t.itemIds,
           })
           ok += res.dispatched
-          void printDispatchAndOrderSlipsById(convex, t.order._id, sessionToken).catch(() => {})
+          if (res.dispatched > 0) dispatchedOrderIds.push(t.order._id)
         } catch (cause) {
           toast.error(errorText(cause))
         }
+      }
+      // One print job: every order's ORDER slip + a single DISPATCH docket.
+      if (dispatchedOrderIds.length > 0) {
+        void printDispatchBatchByIds(
+          convex,
+          dispatchedOrderIds,
+          sessionToken,
+        ).catch(() => {})
       }
       if (ok === attempted) {
         toast.success(`${waiterName}: ${ok} item(s) dispatched`)

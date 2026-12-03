@@ -412,8 +412,18 @@ export const takePayment = mutation({
     requireRole(actor, CONFIRM_ROLES);
     const order = await ctx.db.get("orders", args.orderId);
     if (order === null) throw new ConvexError("Order not found");
-    if (!["sent", "dispatched"].includes(order.status)) {
+    if (order.status === "closed" || order.status === "cancelled") {
       throw new ConvexError(`Order is ${order.status} — can't take payment`);
+    }
+    // Counters settle only bills/orders they opened themselves.
+    if (actor.staff.role === "counter") {
+      const ownerId =
+        order.billId !== undefined
+          ? (await ctx.db.get("bills", order.billId))?.openedByStaffId
+          : order.openedByStaffId;
+      if (ownerId !== actor.staff._id) {
+        throw new ConvexError("You can only settle bills you opened");
+      }
     }
     if (!Number.isInteger(args.amountCents) || args.amountCents <= 0) {
       throw new ConvexError("Amount must be a positive whole number of cents");
@@ -532,6 +542,12 @@ export const takeBillPayment = mutation({
     const bill = await ctx.db.get("bills", args.billId);
     if (bill === null) throw new ConvexError("Bill not found");
     if (bill.status !== "open") throw new ConvexError("Bill is closed");
+    if (
+      actor.staff.role === "counter" &&
+      bill.openedByStaffId !== actor.staff._id
+    ) {
+      throw new ConvexError("You can only settle bills you opened");
+    }
     if (!Number.isInteger(args.amountCents) || args.amountCents <= 0) {
       throw new ConvexError("Amount must be a positive whole number of cents");
     }
@@ -652,6 +668,12 @@ export const takeBillPayments = mutation({
     const bill = await ctx.db.get("bills", args.billId);
     if (bill === null) throw new ConvexError("Bill not found");
     if (bill.status !== "open") throw new ConvexError("Bill is closed");
+    if (
+      actor.staff.role === "counter" &&
+      bill.openedByStaffId !== actor.staff._id
+    ) {
+      throw new ConvexError("You can only settle bills you opened");
+    }
     if (args.legs.length === 0) {
       throw new ConvexError("No payment legs provided");
     }
@@ -818,7 +840,9 @@ export async function billPayableSales(
     remaining: number;
   }[] = [];
   for (const o of orders) {
-    if (o.status !== "sent" && o.status !== "dispatched") continue;
+    // Any live order is settleable — open (still being built), sent or
+    // dispatched. Closed/cancelled orders are skipped.
+    if (o.status === "closed" || o.status === "cancelled") continue;
     let sale = await ctx.db
       .query("sales")
       .withIndex("by_order", (q) => q.eq("orderId", o._id))
@@ -1150,6 +1174,28 @@ export const confirmBillPayment = mutation({
 
     requireRole(actor, CONFIRM_ROLES);
 
+    // M-Pesa confirmations must carry the receipt code + time from the
+    // customer's SMS — and a code can only ever settle one payment.
+    const refCode = args.referenceCode?.trim().toUpperCase() || undefined;
+    const txnAt = args.transactionAt?.trim() || undefined;
+    if (pending.some((p) => p.method === "mobile")) {
+      if (refCode === undefined || txnAt === undefined) {
+        throw new ConvexError(
+          "M-Pesa payments require the transaction code and time",
+        );
+      }
+      const confirmingIds = new Set(pending.map((p) => p._id));
+      const withCode = await ctx.db
+        .query("payments")
+        .withIndex("by_referenceCode", (q) => q.eq("referenceCode", refCode))
+        .collect();
+      if (withCode.some((d) => !confirmingIds.has(d._id))) {
+        throw new ConvexError(
+          `M-Pesa code ${refCode} is already used on another payment`,
+        );
+      }
+    }
+
     const touchedSales = new Set<Id<"sales">>();
     for (const p of pending) {
       await ctx.db.patch("payments", p._id, {
@@ -1157,8 +1203,8 @@ export const confirmBillPayment = mutation({
         confirmedByStaffId: actor.staff._id,
         confirmedAt: Date.now(),
         payerName: args.payerName ?? p.payerName,
-        referenceCode: args.referenceCode ?? p.referenceCode,
-        transactionAt: args.transactionAt ?? p.transactionAt,
+        referenceCode: refCode ?? p.referenceCode,
+        transactionAt: txnAt ?? p.transactionAt,
       });
       if (p.saleId !== undefined) touchedSales.add(p.saleId);
       const payer =
@@ -1253,6 +1299,7 @@ export const pendingBillPayments = query({
       .take(200);
     const result = [];
     for (const bill of bills) {
+      // Waiters only see bills they opened — counter/supervisor/admin see all.
       if (
         actor.staff.role === "waiter" &&
         bill.openedByStaffId !== actor.staff._id

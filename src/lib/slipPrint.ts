@@ -245,6 +245,71 @@ export function printDispatchAndOrderSlips(details: PosOrderDetails) {
   ])
 }
 
+// One DISPATCH docket covering a whole batch — every dispatched order's
+// items grouped under its order number/table, with a grand total.
+function buildDispatchBatchDoc(detailsList: PosOrderDetails[]): SlipDoc {
+  const waiterNames = [
+    ...new Set(detailsList.map((d) => d.order.waiterName)),
+  ].join(", ")
+  const sections: SlipSection[] = detailsList.map((d) => {
+    const o = d.order
+    const rows: SlipRow[] = []
+    for (const i of d.items) {
+      if (i.status === "cancelled") continue
+      rows.push({
+        left: `${i.quantity}${i.soldAsShots === true ? " serve" : ""} x ${i.productName}`,
+        right: money(i.unitPriceCents * i.quantity),
+      })
+      if (i.note) rows.push({ left: `  note: ${i.note}` })
+    }
+    if (o.discountCents && o.discountCents > 0) {
+      rows.push({ left: "Discount", right: `-${money(o.discountCents)}` })
+    }
+    rows.push({ left: "Order total", right: money(o.totalCents), bold: true })
+    const seat = [
+      o.tableNumber ? `T${o.tableNumber}` : "",
+      o.tableName ?? "",
+      o.section ?? "",
+    ]
+      .filter((s) => s !== "")
+      .join(" · ")
+    return {
+      title: `${o.orderNumber}${seat !== "" ? ` · ${seat}` : ""}`,
+      rows,
+    }
+  })
+  const grand = detailsList.reduce((s, d) => s + d.order.totalCents, 0)
+  sections.push({
+    title: "DISPATCH TOTAL",
+    rows: [
+      {
+        left: `${detailsList.length} order(s)`,
+        right: money(grand),
+        bold: true,
+      },
+    ],
+  })
+  return {
+    mark: "DISPATCH",
+    heading: `DISPATCH ${detailsList.length} ORDER${detailsList.length === 1 ? "" : "S"}`,
+    meta: [
+      `${formatDateTime(Date.now())} · batch dispatch`,
+      { text: `Waiter: ${waiterNames}`, bold: true },
+    ],
+    sections,
+  }
+}
+
+// Every order gets its ORDER slip, then ONE final DISPATCH docket for the
+// whole batch — a single print job, no per-order dockets.
+export function printDispatchBatch(detailsList: PosOrderDetails[]) {
+  if (detailsList.length === 0) return
+  printDocs([
+    ...detailsList.map((d) => buildOrderSlipDoc(d, "ORDER")),
+    buildDispatchBatchDoc(detailsList),
+  ])
+}
+
 export function printBillSlip(details: PosBillDetails) {
   const b = details.bill
   const sections: SlipSection[] = details.orders.map((o) => ({
@@ -402,6 +467,26 @@ export async function printDispatchAndOrderSlipsById(
     sessionToken,
   })) as PosOrderDetails | null
   if (details !== null) printDispatchAndOrderSlips(details)
+}
+
+// Fetch all order details, then print ORDER slips + one DISPATCH docket.
+export async function printDispatchBatchByIds(
+  convex: ConvexReactClient,
+  orderIds: Id<"orders">[],
+  sessionToken: string | undefined,
+) {
+  const details = (
+    await Promise.all(
+      orderIds.map(
+        (orderId) =>
+          convex.query(api.orders.orderDetails, {
+            orderId,
+            sessionToken,
+          }) as Promise<PosOrderDetails | null>,
+      ),
+    )
+  ).filter((d): d is PosOrderDetails => d !== null)
+  printDispatchBatch(details)
 }
 
 export async function printBillSlipById(

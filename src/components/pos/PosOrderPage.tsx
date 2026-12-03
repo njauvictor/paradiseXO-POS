@@ -30,12 +30,18 @@ import type {
 } from "#/components/pos/posShared"
 import { formatCents } from "#/lib/format"
 import {
-  printDispatchAndOrderSlipsById,
+  printDispatchBatchByIds,
   printOrderSlipById,
 } from "#/lib/slipPrint"
 import { ShiftBar } from "#/components/pos/ShiftBar"
 import { getPosOperator } from "#/lib/posOperator"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { cn } from "#/lib/utils"
 
@@ -487,11 +493,9 @@ export function PosOrderPage({
       if (action === "dispatch_now") {
         await sendToCounter({ sessionToken, orderId })
         await dispatchOrder({ sessionToken, orderId })
-        void printDispatchAndOrderSlipsById(
-          convex,
-          orderId,
-          sessionToken,
-        ).catch(() => {})
+        void printDispatchBatchByIds(convex, [orderId], sessionToken).catch(
+          () => {},
+        )
         toast.success("Order dispatched to bar!")
         resetOrder()
         navigate({ to: "/counter/bills" })
@@ -530,6 +534,17 @@ export function PosOrderPage({
 
   const showSuggestions =
     searchFocused && search.trim().length > 0 && allProductsForSearch !== undefined
+
+  // Faint ghost suggestion — the best match shown quietly inside the input
+  // (e.g. typing "tusk" hints "Tusker") without stealing focus.
+  const ghostMatch =
+    search.trim().length > 0 && allProductsForSearch !== undefined
+      ? allProductsForSearch.find(
+          (p) =>
+            p.name.toLowerCase().startsWith(search.trim().toLowerCase()) &&
+            p.name.toLowerCase() !== search.trim().toLowerCase(),
+        )
+      : undefined
 
   // No open shift → the order form is locked; everything else stays usable.
   if (sessionToken !== undefined && myShift !== undefined && myShift?.status !== "open") {
@@ -575,8 +590,13 @@ export function PosOrderPage({
                 setSearchFocused(true)
               }}
               placeholder="Search drinks, beers, spirits, cocktails..."
-              className="pl-10 pr-10 h-11 rounded-xl bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400 font-medium text-sm focus-visible:ring-orange-500 shadow-md"
+              className="pl-10 pr-10 h-11 rounded-xl bg-white border-emerald-500 hover:border-orange-500 focus-visible:border-orange-500 text-zinc-900 placeholder:text-zinc-400 font-medium text-sm focus-visible:ring-orange-500 shadow-md transition-colors"
             />
+            {ghostMatch ? (
+              <span className="pointer-events-none absolute right-10 top-1/2 hidden max-w-[55%] -translate-y-1/2 truncate text-sm font-medium text-zinc-300 sm:block">
+                {ghostMatch.name}
+              </span>
+            ) : null}
             {search ? (
               <button
                 type="button"
@@ -612,7 +632,7 @@ export function PosOrderPage({
                     return (
                       <div
                         key={p._id}
-                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-xl border border-zinc-300 bg-white p-2 hover:border-orange-300 transition-colors"
+                        className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-xl border-2 border-zinc-300 bg-white p-2 hover:border-emerald-500 hover:bg-emerald-50/60 transition-colors"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           {p.imageUrl ? (
@@ -659,7 +679,7 @@ export function PosOrderPage({
                               addToCart(p, false)
                               toast.success(`Added ${p.name} to cart`)
                             }}
-                            className="h-8 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-black text-xs px-2.5 gap-1 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 group-hover:shadow-orange-500/50 group-hover:shadow-md text-white font-black text-xs px-2.5 gap-1 shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <IconPlus className="size-3.5 stroke-[3]" />
                             {p.unit ? p.unit : "Unit"}
@@ -914,8 +934,6 @@ export function PosOrderPage({
           cart={cart}
           activeStep={activeStep}
           setActiveStep={setActiveStep}
-          orderType={orderType}
-          setOrderType={setOrderType}
           billMode={billMode}
           setBillMode={setBillMode}
           tables={tables ?? []}
@@ -926,8 +944,6 @@ export function PosOrderPage({
           handleBillSelect={handleBillSelect}
           customerName={customerName}
           setCustomerName={setCustomerName}
-          orderNotes={orderNotes}
-          setOrderNotes={setOrderNotes}
           changeQty={changeQty}
           toggleLineServeType={toggleLineServeType}
           removeFromCart={removeFromCart}
@@ -947,8 +963,6 @@ function CartTabsPanel({
   cart,
   activeStep,
   setActiveStep,
-  orderType,
-  setOrderType,
   billMode,
   setBillMode,
   tables,
@@ -959,8 +973,6 @@ function CartTabsPanel({
   handleBillSelect,
   customerName,
   setCustomerName,
-  orderNotes,
-  setOrderNotes,
   changeQty,
   toggleLineServeType,
   removeFromCart,
@@ -974,8 +986,6 @@ function CartTabsPanel({
   cart: CartLine[]
   activeStep: "items" | "bill"
   setActiveStep: (step: "items" | "bill") => void
-  orderType: "dine_in" | "takeaway" | "delivery"
-  setOrderType: (t: "dine_in" | "takeaway" | "delivery") => void
   billMode: "new" | "existing"
   setBillMode: (mode: "new" | "existing") => void
   tables: PosTable[]
@@ -986,8 +996,6 @@ function CartTabsPanel({
   handleBillSelect: (b: string) => void
   customerName: string
   setCustomerName: (n: string) => void
-  orderNotes: string
-  setOrderNotes: (n: string) => void
   changeQty: (idx: number, delta: number) => void
   toggleLineServeType: (idx: number, asShots: boolean) => void
   removeFromCart: (idx: number) => void
@@ -1008,13 +1016,37 @@ function CartTabsPanel({
   const filteredTables = React.useMemo(() => {
     const q = tableSearch.trim().toLowerCase()
     if (!q) return tables
-    return tables.filter(
-      (tbl) =>
-        tbl.tableNumber.toLowerCase().includes(q) ||
-        tbl.section.toLowerCase().includes(q) ||
-        (tbl.name && tbl.name.toLowerCase().includes(q)),
-    )
+    const match = (tbl: (typeof tables)[number]) =>
+      tbl.tableNumber.toLowerCase().includes(q) ||
+      tbl.section.toLowerCase().includes(q) ||
+      (tbl.name && tbl.name.toLowerCase().includes(q))
+    // Prefix/exact hits first so "5" surfaces table 5 before table 15.
+    return tables
+      .filter(match)
+      .sort((a, b) => {
+        const rank = (tbl: (typeof tables)[number]) => {
+          const n = tbl.tableNumber.toLowerCase()
+          const s = tbl.section.toLowerCase()
+          if (n === q || s === q) return 0
+          if (n.startsWith(q) || s.startsWith(q)) return 1
+          return 2
+        }
+        return rank(a) - rank(b)
+      })
   }, [tables, tableSearch])
+
+  // Faint ghost hint inside the table input — top prefix match only.
+  const tableGhost = React.useMemo(() => {
+    const q = tableSearch.trim().toLowerCase()
+    if (!q) return undefined
+    return filteredTables.find((tbl) => {
+      const n = tbl.tableNumber.toLowerCase()
+      const s = tbl.section.toLowerCase()
+      return (
+        (n.startsWith(q) && n !== q) || (s.startsWith(q) && s !== q)
+      )
+    })
+  }, [filteredTables, tableSearch])
 
   // Subtle autocomplete — names/notes already used on bills and occupied
   // tables, offered via native <datalist> (no custom dropdown UI).
@@ -1025,17 +1057,6 @@ function CartTabsPanel({
     }
     for (const t of tables) {
       if (t.customerName) set.add(t.customerName)
-    }
-    return [...set].sort()
-  }, [openBills, tables])
-
-  const noteSuggestions = React.useMemo(() => {
-    const set = new Set<string>()
-    for (const b of openBills) {
-      if (b.customerNote) set.add(b.customerNote)
-    }
-    for (const t of tables) {
-      if (t.customerNote) set.add(t.customerNote)
     }
     return [...set].sort()
   }, [openBills, tables])
@@ -1071,7 +1092,7 @@ function CartTabsPanel({
           )}
         >
           <IconReceipt className="size-3.5" />
-          <span>2. Bill & Seating</span>
+          <span>2. Bill Details</span>
         </button>
       </div>
 
@@ -1274,172 +1295,150 @@ function CartTabsPanel({
                 onClick={() => setActiveStep("bill")}
                 className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white! font-black text-xs gap-1.5 cursor-pointer shadow-lg shadow-emerald-950"
               >
-                <span>Next: Attach Bill & Seating</span>
+                <span>Next: Bill Details</span>
                 <IconArrowRight className="size-4" />
               </Button>
             )}
           </div>
         </div>
       ) : (
-        /* STEP 2: Seating & Attach Bill Step */
-        <div className="flex flex-1 flex-col min-h-0 gap-3 justify-between">
-          <div className="space-y-5 overflow-y-auto pr-1">
-            {/* Ultra-compact Dine In / Takeaway / Delivery Buttons */}
-            <div>
-              <label className="text-[10px] font-black uppercase tracking-wider text-zinc-600 mb-1 block">
-                Order Type
-              </label>
-              <div className="flex rounded-lg bg-zinc-50 p-1 border border-zinc-300 gap-1">
-                {(["dine_in", "takeaway", "delivery"] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setOrderType(t)}
-                    className={cn(
-                      "flex-1 h-9 sm:h-7 py-0 px-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer",
-                      orderType === t
-                        ? "bg-orange-500 text-white shadow-xs"
-                        : "text-zinc-600 hover:text-zinc-800",
-                    )}
-                  >
-                    {t.replace("_", " ")}
-                  </button>
-                ))}
-              </div>
-            </div>
+        /* STEP 2: Bill details — wide modal, table # + client name only */
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setActiveStep("items")
+          }}
+        >
+          <DialogContent className="flex max-h-[92dvh] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-4 overflow-y-auto rounded-2xl border-2 border-zinc-300 p-5 sm:p-6">
+            <DialogHeader className="space-y-1">
+              <DialogTitle className="text-base font-black text-zinc-900">
+                Bill details
+              </DialogTitle>
+              <p className="text-xs font-bold text-zinc-500">
+                {totalItemsCount} item{totalItemsCount !== 1 ? "s" : ""} ·{" "}
+                <span className="font-mono text-emerald-700">
+                  {formatCents(totalCents)}
+                </span>
+              </p>
+            </DialogHeader>
 
-            {/* Bill details — attached existing bill strip, otherwise the new-bill form */}
-            {billMode === "existing" && selectedBill ? (
-              <div className="flex items-center gap-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 p-3.5 shadow-sm">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white!">
-                  <IconReceipt className="size-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-black text-emerald-900">
-                    {selectedBill.customerName ||
-                      (selectedBill.tableNumber
-                        ? `Table ${selectedBill.tableNumber}`
-                        : "Existing bill")}
-                    <span className="ml-1.5 font-mono text-[10px] font-bold text-emerald-700">
-                      #{selectedBill.billNumber}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-bold text-emerald-700">
-                    {selectedBill.orderCount} order
-                    {selectedBill.orderCount !== 1 ? "s" : ""} ·{" "}
-                    {formatCents(selectedBill.totalCents)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBillMode("new")
-                    handleBillSelect("new")
-                  }}
-                  className="shrink-0 cursor-pointer rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-800 hover:bg-emerald-100"
-                >
-                  New bill instead
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3 rounded-xl border border-zinc-300 bg-white p-3.5 shadow-sm">
-                {/* Table Number — type to filter, pick from list */}
-                <div className="space-y-1">
+            {/* New bill details — table number + client name only.
+                Existing-bill orders arrive via initialBillId/table and show
+                the attached strip below instead. */}
+            {billMode === "new" || !selectedBillId ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1 sm:col-span-2">
                   <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
                     Table Number
                   </label>
                   <div className="relative">
-                    <IconSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-500 pointer-events-none" />
-                    <Input
-                      value={tableSearch}
-                      onChange={(e) => {
-                        setTableSearch(e.target.value)
-                        setTablePickerOpen(true)
-                      }}
-                      onFocus={() => setTablePickerOpen(true)}
-                      onBlur={() =>
-                        setTimeout(() => setTablePickerOpen(false), 150)
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && filteredTables.length > 0) {
-                          e.preventDefault()
-                          const first = filteredTables[0]
-                          setSelectedTableId(first._id)
-                          if (first.customerName && !customerName) {
-                            setCustomerName(first.customerName)
-                          }
-                          setTableSearch("")
-                          setTablePickerOpen(false)
-                        }
-                        if (e.key === "Escape") setTablePickerOpen(false)
-                      }}
-                      placeholder="Type table # or section…"
+                    {/* Mobile: tap-only picker — no keyboard, so no keypad clash */}
+                    <button
+                      type="button"
+                      onClick={() => setTablePickerOpen((v) => !v)}
                       className={cn(
-                        "h-10 pl-10 pr-16 rounded-xl border-zinc-300 bg-white text-zinc-900 placeholder:text-zinc-400 text-sm font-semibold focus-visible:ring-emerald-500 shadow-sm",
-                        selectedTableId &&
-                          "border-emerald-500 ring-1 ring-emerald-500/40",
+                        "flex h-10 w-full items-center gap-2 rounded-xl border-2 bg-white px-3 text-sm font-semibold text-zinc-900 sm:hidden",
+                        selectedTableId
+                          ? "border-emerald-500"
+                          : "border-zinc-300",
                       )}
-                    />
-                    {selectedTableId && !tableSearch ? (
-                      <span className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white!">
-                        {tables.find((t) => t._id === selectedTableId)
-                          ?.tableNumber ?? ""}
+                    >
+                      <IconArmchair className="size-4 shrink-0 text-zinc-500" />
+                      <span className="truncate">
+                        {selectedTableId
+                          ? (() => {
+                              const t = tables.find(
+                                (x) => x._id === selectedTableId,
+                              )
+                              return t
+                                ? `Table ${t.tableNumber}${t.section ? ` · ${t.section}` : ""}`
+                                : "Table selected"
+                            })()
+                          : "Select table"}
                       </span>
-                    ) : null}
-                    {selectedTableId || tableSearch ? (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          setSelectedTableId(undefined)
-                          setTableSearch("")
+                    </button>
+                    {/* Desktop: type to filter */}
+                    <div className="relative hidden sm:block">
+                      <IconSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-500 pointer-events-none" />
+                      <Input
+                        value={tableSearch}
+                        onChange={(e) => {
+                          setTableSearch(e.target.value)
+                          setTablePickerOpen(true)
                         }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 size-6 flex items-center justify-center cursor-pointer"
-                        title="Clear — use walk-in"
-                      >
-                        <IconX className="size-4" />
-                      </button>
-                    ) : tableSearch ? (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          setTableSearch("")
+                        onFocus={() => setTablePickerOpen(true)}
+                        onBlur={() =>
+                          setTimeout(() => setTablePickerOpen(false), 150)
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && filteredTables.length > 0) {
+                            e.preventDefault()
+                            const first = filteredTables[0]
+                            setSelectedTableId(first._id)
+                            if (first.customerName && !customerName) {
+                              setCustomerName(first.customerName)
+                            }
+                            setTableSearch("")
+                            setTablePickerOpen(false)
+                          }
+                          if (e.key === "Escape") setTablePickerOpen(false)
                         }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 size-6 flex items-center justify-center cursor-pointer"
-                      >
-                        <IconX className="size-4" />
-                      </button>
-                    ) : null}
-
-                    {/* Dropdown options */}
-                    {tablePickerOpen ? (
-                      <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg">
-                        {/* Walk-in */}
+                        placeholder="Type table # or section…"
+                        inputMode="text"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        className={cn(
+                          "h-10 pl-10 pr-16 rounded-xl border-emerald-500 bg-white text-zinc-900 placeholder:text-zinc-400 text-sm font-semibold hover:border-orange-500 focus-visible:border-orange-500 focus-visible:ring-orange-500 shadow-sm transition-colors",
+                          selectedTableId &&
+                            "border-emerald-500 ring-1 ring-emerald-500/40",
+                        )}
+                      />
+                      {tableGhost && !selectedTableId ? (
+                        <span className="pointer-events-none absolute right-16 top-1/2 hidden max-w-[50%] -translate-y-1/2 truncate text-sm font-semibold text-zinc-300 lg:block">
+                          {tableGhost.tableNumber}
+                          {tableGhost.section ? ` · ${tableGhost.section}` : ""}
+                        </span>
+                      ) : null}
+                      {selectedTableId && !tableSearch ? (
+                        <span className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black text-white!">
+                          {tables.find((t) => t._id === selectedTableId)
+                            ?.tableNumber ?? ""}
+                        </span>
+                      ) : null}
+                      {selectedTableId || tableSearch ? (
                         <button
                           type="button"
+                          tabIndex={-1}
                           onMouseDown={(e) => {
                             e.preventDefault()
                             setSelectedTableId(undefined)
                             setTableSearch("")
-                            setTablePickerOpen(false)
                           }}
-                          className={cn(
-                            "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-semibold transition-colors cursor-pointer",
-                            !selectedTableId
-                              ? "bg-emerald-500 text-white!"
-                              : "text-zinc-800 hover:bg-zinc-100",
-                          )}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 size-6 flex items-center justify-center cursor-pointer"
+                          title="Clear table"
                         >
-                          <IconArmchair className="size-4 shrink-0" />
-                          <span>Walk-in / Bar</span>
-                          {!selectedTableId ? (
-                            <IconCheck className="size-4 ml-auto" />
-                          ) : null}
+                          <IconX className="size-4" />
                         </button>
-                        <div className="border-t border-zinc-200" />
+                      ) : tableSearch ? (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onMouseDown={(e) => {
+                            e.preventDefault()
+                            setTableSearch("")
+                          }}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-800 size-6 flex items-center justify-center cursor-pointer"
+                        >
+                          <IconX className="size-4" />
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {/* Shared table list — always in-flow so it is long,
+                        wide and never clipped by the modal edge. */}
+                    {tablePickerOpen ? (
+                      <div className="z-50 mt-1.5 max-h-80 overflow-y-auto rounded-xl border-2 border-zinc-300 bg-white shadow-lg">
                         {filteredTables.map((tbl) => {
                           const isSel = selectedTableId === tbl._id
                           return (
@@ -1448,15 +1447,16 @@ function CartTabsPanel({
                               type="button"
                               onMouseDown={(e) => {
                                 e.preventDefault()
-                                setSelectedTableId(tbl._id)
-                                if (tbl.customerName && !customerName) {
+                                // Tapping the selected table clears it.
+                                setSelectedTableId(isSel ? undefined : tbl._id)
+                                if (!isSel && tbl.customerName && !customerName) {
                                   setCustomerName(tbl.customerName)
                                 }
                                 setTableSearch("")
                                 setTablePickerOpen(false)
                               }}
                               className={cn(
-                                "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-semibold transition-colors cursor-pointer",
+                                "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold transition-colors cursor-pointer",
                                 isSel
                                   ? "bg-emerald-500 text-white!"
                                   : "text-zinc-800 hover:bg-zinc-100",
@@ -1493,41 +1493,54 @@ function CartTabsPanel({
                   </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {/* Client / Guest Name */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
-                      Client / Guest Name
-                    </label>
-                    <SuggestInput
-                      value={customerName}
-                      onChange={setCustomerName}
-                      placeholder="Optional guest name"
-                      suggestions={nameSuggestions}
-                    />
-                  </div>
-
-                  {/* Description / Note */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
-                      Description / Note
-                    </label>
-                    <SuggestInput
-                      value={orderNotes}
-                      onChange={setOrderNotes}
-                      placeholder="Optional note"
-                      suggestions={noteSuggestions}
-                    />
-                  </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 block">
+                    Client / Guest Name
+                  </label>
+                  <SuggestInput
+                    value={customerName}
+                    onChange={setCustomerName}
+                    placeholder="Optional guest name"
+                    suggestions={nameSuggestions}
+                  />
                 </div>
               </div>
-            )}
+            ) : selectedBill ? (
+              <div className="flex items-center gap-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 p-3.5">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white!">
+                  <IconReceipt className="size-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-black text-emerald-900">
+                    {selectedBill.customerName ||
+                      (selectedBill.tableNumber
+                        ? `Table ${selectedBill.tableNumber}`
+                        : "Existing bill")}
+                    <span className="ml-1.5 font-mono text-[10px] font-bold text-emerald-700">
+                      #{selectedBill.billNumber}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-bold text-emerald-700">
+                    {selectedBill.orderCount} order
+                    {selectedBill.orderCount !== 1 ? "s" : ""} ·{" "}
+                    {formatCents(selectedBill.totalCents)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillMode("new")
+                    handleBillSelect("new")
+                  }}
+                  className="shrink-0 cursor-pointer rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-800 hover:bg-emerald-100"
+                >
+                  Change
+                </button>
+              </div>
+            ) : null}
 
-          </div>
-
-          {/* Bottom Bar: Back to items + Send/Dispatch once bill details are set */}
-          <div className="pt-2 border-t border-zinc-300 shrink-0">
-            <div className="flex gap-2">
+            {/* Footer — back to items + send/dispatch */}
+            <div className="flex gap-2 border-t border-zinc-200 pt-3">
               <Button
                 variant="outline"
                 onClick={() => setActiveStep("items")}
@@ -1568,8 +1581,8 @@ function CartTabsPanel({
                 )
               ) : null}
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )

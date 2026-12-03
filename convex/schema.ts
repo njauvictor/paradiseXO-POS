@@ -592,7 +592,8 @@ export default defineSchema({
     .index("by_method", ["method"])
     .index("by_receivedBy", ["receivedByStaffId"])
     .index("by_shift", ["shiftId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_referenceCode", ["referenceCode"]),
 
   sales: defineTable(saleValidator)
     .index("by_order", ["orderId"])

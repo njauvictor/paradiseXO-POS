@@ -92,8 +92,8 @@ function sumBillOrders(orders: Doc<"orders">[]) {
 }
 
 // Money on an order's sale: completed total, pending total, and the amount
-// still chargeable. Payable mirrors billPayableSales — only sent/dispatched
-// orders with a completed sale can be paid.
+// still chargeable. Payable mirrors billPayableSales — any live order
+// (open/sent/dispatched) with a completed sale can be paid.
 async function orderMoney(
   ctx: QueryCtx | MutationCtx,
   order: Doc<"orders">,
@@ -103,7 +103,8 @@ async function orderMoney(
     .withIndex("by_order", (q) => q.eq("orderId", order._id))
     .unique();
   if (sale === null) {
-    const settleable = order.status === "sent" || order.status === "dispatched";
+    const settleable =
+      order.status !== "closed" && order.status !== "cancelled";
     return {
       paidCents: 0,
       pendingCents: 0,
@@ -121,7 +122,8 @@ async function orderMoney(
     .filter((p) => p.status === "pending")
     .reduce((s, p) => s + p.amountCents, 0);
   const settleable =
-    (order.status === "sent" || order.status === "dispatched") &&
+    order.status !== "closed" &&
+    order.status !== "cancelled" &&
     sale.status === "completed";
   const payableCents = settleable
     ? Math.max(0, sale.totalCents - paidCents - pendingCents)
@@ -854,9 +856,10 @@ export const listOpenBills = query({
       .take(200);
     const result = [];
     for (const b of bills) {
-      // Waiters only see bills they opened — counter/supervisor/admin see all.
+      // Waiters and counters only see bills they opened —
+      // supervisor and above see everything.
       if (
-        actor.staff.role === "waiter" &&
+        (actor.staff.role === "waiter" || actor.staff.role === "counter") &&
         b.openedByStaffId !== actor.staff._id
       ) {
         continue;
@@ -869,9 +872,8 @@ export const listOpenBills = query({
   },
 });
 
-// POS bills list — open AND closed — for the counter terminal, which must
-// see every bill (its own and waiters') whether resolved or not. Waiters
-// only ever see bills they opened; counter and above see everything.
+// POS bills list — open AND closed — for the counter terminal. Waiters and
+// counters only ever see bills they opened; supervisor and above see all.
 export const listPosBills = query({
   args: {
     sessionToken: v.optional(v.string()),
@@ -893,9 +895,10 @@ export const listPosBills = query({
         : await ctx.db.query("bills").order("desc").take(limit);
     const result = [];
     for (const b of bills) {
-      // Waiters only see bills they opened — counter/supervisor/admin see all.
+      // Waiters and counters only see bills they opened —
+      // supervisor and above see everything.
       if (
-        actor.staff.role === "waiter" &&
+        (actor.staff.role === "waiter" || actor.staff.role === "counter") &&
         b.openedByStaffId !== actor.staff._id
       ) {
         continue;
@@ -1020,7 +1023,7 @@ export const billDetails = query({
     const bill = await ctx.db.get("bills", args.billId);
     if (bill === null) return null;
     if (
-      actor.staff.role === "waiter" &&
+      (actor.staff.role === "waiter" || actor.staff.role === "counter") &&
       bill.openedByStaffId !== actor.staff._id
     ) {
       return null;
@@ -1283,7 +1286,7 @@ export const listAllBills = query({
         }
         paidCents += orderPaid;
         pendingCents += orderPending;
-        if (o.status === "sent" || o.status === "dispatched") {
+        if (o.status !== "closed" && o.status !== "cancelled") {
           const sale = await ctx.db
             .query("sales")
             .withIndex("by_order", (q) => q.eq("orderId", o._id))
@@ -1363,7 +1366,7 @@ export const billPaymentQueue = query({
       let remainingCents = 0;
       let pendingCents = 0;
       for (const o of orders) {
-        if (o.status !== "sent" && o.status !== "dispatched") continue;
+        if (o.status === "closed" || o.status === "cancelled") continue;
         const sale = await ctx.db
           .query("sales")
           .withIndex("by_order", (q) => q.eq("orderId", o._id))

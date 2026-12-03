@@ -12,6 +12,7 @@ import {
 } from "./lib";
 import { requireValidDevice } from "./devices";
 import { logAudit } from "./audit";
+import type { Id } from "./_generated/dataModel";
 
 const MIN_PIN_LENGTH = 4;
 const MAX_PIN_LENGTH = 4;
@@ -166,13 +167,24 @@ export const verifyPin = mutation({
     // this account must be on that list.
     if (deviceId !== undefined && deviceSecret !== undefined) {
       const device = await requireValidDevice(ctx, deviceId, deviceSecret);
-      const bound =
+      // Resolve the binding to staff accounts that still exist — deleted
+      // accounts leave dangling ids behind, and a binding whose members are
+      // all gone must not brick the device (it behaves as unbound).
+      let bound: Id<"staffAccounts">[] | null = null;
+      if (
         device !== null &&
         device.status === "approved" &&
         device.assignedStaffIds !== undefined &&
         device.assignedStaffIds.length > 0
-          ? device.assignedStaffIds
-          : null;
+      ) {
+        const live: Id<"staffAccounts">[] = [];
+        for (const id of device.assignedStaffIds) {
+          if ((await ctx.db.get("staffAccounts", id)) !== null) {
+            live.push(id);
+          }
+        }
+        bound = live.length > 0 ? live : null;
+      }
       if (device === null || device.status !== "approved") {
         await recordPinFailure(ctx);
         await logAudit(ctx, null, {
