@@ -18,7 +18,9 @@ const MIN_PIN_LENGTH = 4;
 const MAX_PIN_LENGTH = 4;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 5 * 60 * 1000;
-const LOCK_STATE_KEY = "pos-pin-entry";
+// Lockout is per DEVICE — too many wrong PINs on one terminal only lock
+// that terminal, never the whole floor.
+const LOCK_STATE_PREFIX = "pos-pin-entry:";
 
 // Server-side pepper so PIN hashes can't be brute-forced offline.
 // Set POS_PIN_PEPPER on the deployment; the fallback only exists so dev
@@ -34,15 +36,15 @@ function hashPin(pin: string): string {
   );
 }
 
-async function getLockState(ctx: MutationCtx) {
+async function getLockState(ctx: MutationCtx, lockKey: string) {
   return await ctx.db
     .query("posState")
-    .withIndex("by_key", (q) => q.eq("key", LOCK_STATE_KEY))
+    .withIndex("by_key", (q) => q.eq("key", lockKey))
     .unique();
 }
 
-async function recordPinFailure(ctx: MutationCtx) {
-  const state = await getLockState(ctx);
+async function recordPinFailure(ctx: MutationCtx, lockKey: string) {
+  const state = await getLockState(ctx, lockKey);
   const attempts = (state?.failedPinAttempts ?? 0) + 1;
   const lockedUntil =
     attempts >= MAX_FAILED_ATTEMPTS ? Date.now() + LOCKOUT_MS : undefined;
@@ -51,15 +53,15 @@ async function recordPinFailure(ctx: MutationCtx) {
     pinLockedUntil: lockedUntil,
   };
   if (state === null) {
-    await ctx.db.insert("posState", { key: LOCK_STATE_KEY, ...fields });
+    await ctx.db.insert("posState", { key: lockKey, ...fields });
   } else {
     await ctx.db.patch("posState", state._id, fields);
   }
   return lockedUntil;
 }
 
-async function resetPinFailures(ctx: MutationCtx) {
-  const state = await getLockState(ctx);
+async function resetPinFailures(ctx: MutationCtx, lockKey: string) {
+  const state = await getLockState(ctx, lockKey);
   if (
     state !== null &&
     (state.failedPinAttempts > 0 || state.pinLockedUntil !== undefined)
@@ -126,7 +128,11 @@ export const verifyPin = mutation({
       return { success: false as const };
     }
 
-    const state = await getLockState(ctx);
+    // Per-device lockout — deviceId identifies the terminal even before
+    // the device secret is validated, so failed attempts still count.
+    const lockKey = `${LOCK_STATE_PREFIX}${deviceId ?? "unbound"}`;
+
+    const state = await getLockState(ctx, lockKey);
     const now = Date.now();
     if (state?.pinLockedUntil !== undefined && state.pinLockedUntil > now) {
       await logAudit(ctx, null, {
@@ -151,7 +157,7 @@ export const verifyPin = mutation({
       // accounts always use username/password.
       (account.role !== "waiter" && account.role !== "counter")
     ) {
-      await recordPinFailure(ctx);
+      await recordPinFailure(ctx, lockKey);
       await logAudit(ctx, null, {
         action: "auth.login_failed",
         category: "auth",
@@ -186,7 +192,7 @@ export const verifyPin = mutation({
         bound = live.length > 0 ? live : null;
       }
       if (device === null || device.status !== "approved") {
-        await recordPinFailure(ctx);
+        await recordPinFailure(ctx, lockKey);
         await logAudit(ctx, null, {
           action: "auth.login_failed",
           category: "auth",
@@ -197,7 +203,7 @@ export const verifyPin = mutation({
         return { success: false as const };
       }
       if (bound !== null && !bound.includes(account._id)) {
-        await recordPinFailure(ctx);
+        await recordPinFailure(ctx, lockKey);
         await logAudit(ctx, account, {
           action: "auth.login_failed",
           category: "auth",
@@ -223,7 +229,7 @@ export const verifyPin = mutation({
       return { success: false as const, wrongTerminal: true as const };
     }
 
-    await resetPinFailures(ctx);
+    await resetPinFailures(ctx, lockKey);
     await logAudit(ctx, account, {
       action: "auth.login",
       category: "auth",

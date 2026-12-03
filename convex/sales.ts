@@ -1203,8 +1203,12 @@ export const confirmBillPayment = mutation({
         confirmedByStaffId: actor.staff._id,
         confirmedAt: Date.now(),
         payerName: args.payerName ?? p.payerName,
-        referenceCode: refCode ?? p.referenceCode,
-        transactionAt: txnAt ?? p.transactionAt,
+        // Verification details only apply to the mobile payment they
+        // verified — never stamp an M-Pesa code onto cash/card legs.
+        referenceCode:
+          p.method === "mobile" ? (refCode ?? p.referenceCode) : p.referenceCode,
+        transactionAt:
+          p.method === "mobile" ? (txnAt ?? p.transactionAt) : p.transactionAt,
       });
       if (p.saleId !== undefined) touchedSales.add(p.saleId);
       const payer =

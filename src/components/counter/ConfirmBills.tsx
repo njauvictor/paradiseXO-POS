@@ -12,6 +12,7 @@ import {
 } from "@tabler/icons-react"
 
 import { api } from "../../../convex/_generated/api"
+import type { Id } from "../../../convex/_generated/dataModel"
 import { formatCents, formatDateTime } from "#/lib/format"
 import { printBillSlipById } from "#/lib/slipPrint"
 import type { PosPendingBill } from "#/components/pos/posShared"
@@ -54,12 +55,13 @@ const METHOD_ICON: Record<string, React.ComponentType<{ className?: string }>> =
 
 const METHOD_FILTERS = ["all", "cash", "card", "mobile", "other"] as const
 
-function rowKey(billId: string, paymentId: string) {
-  return `${billId}:${paymentId}`
-}
+const TIME_24H = /^([01]\d|2[0-3]):[0-5]\d$/
 
-type PendingPayment = PosPendingBill["payments"][number] & {
-  billId: PosPendingBill["billId"]
+type PendingPayment = PosPendingBill["payments"][number]
+
+// One card per BILL — every pending payment on it is confirmed together.
+interface BillGroup {
+  billId: Id<"bills">
   billNumber: string
   customerName?: string
   tableNumber?: string
@@ -67,6 +69,12 @@ type PendingPayment = PosPendingBill["payments"][number] & {
   section?: string
   type: string
   waiterName: string
+  payments: PendingPayment[]
+  pendingCents: number
+  hasMobile: boolean
+  methodTotals: { method: string; cents: number }[]
+  requestedByNames: string[]
+  latestAt: number
 }
 
 interface MpesaEntry {
@@ -75,7 +83,7 @@ interface MpesaEntry {
 }
 
 // Waiter-sent payments waiting for the counter to confirm the money
-// actually arrived — searchable/filterable list, one Confirm per payment.
+// actually arrived — one card per bill, one Confirm settles the whole bill.
 export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
   const pending = useQuery(
     api.sales.pendingBillPayments,
@@ -91,7 +99,7 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
 
   const convex = useConvex()
   const confirmBillPayment = useMutation(api.sales.confirmBillPayment)
-  const [busyKey, setBusyKey] = React.useState<string | null>(null)
+  const [busyBillId, setBusyBillId] = React.useState<Id<"bills"> | null>(null)
 
   // Search + filters
   const [query, setQuery] = React.useState("")
@@ -99,17 +107,19 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
     React.useState<(typeof METHOD_FILTERS)[number]>("all")
   const [waiterFilter, setWaiterFilter] = React.useState("all")
 
-  // M-Pesa verification input per payment row: { code, time }
-  const [mpesaInfo, setMpesaInfo] = React.useState<Record<string, MpesaEntry>>({})
+  // M-Pesa verification input per BILL: { code, time }
+  const [mpesaInfo, setMpesaInfo] = React.useState<
+    Record<string, MpesaEntry>
+  >({})
 
-  // Flatten to one row per pending payment.
-  const rows = React.useMemo<PendingPayment[]>(() => {
+  // Group pending payments by bill — confirmation is per bill, not per order.
+  const groups = React.useMemo<BillGroup[]>(() => {
     if (pending === undefined) return []
-    const out: PendingPayment[] = []
+    const map = new Map<string, BillGroup>()
     for (const b of pending) {
-      for (const p of b.payments) {
-        out.push({
-          ...p,
+      let g = map.get(b.billId)
+      if (g === undefined) {
+        g = {
           billId: b.billId,
           billNumber: b.billNumber,
           customerName: b.customerName,
@@ -118,63 +128,88 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
           section: b.section,
           type: b.type,
           waiterName: b.waiterName,
-        })
+          payments: [],
+          pendingCents: 0,
+          hasMobile: false,
+          methodTotals: [],
+          requestedByNames: [],
+          latestAt: 0,
+        }
+        map.set(b.billId, g)
+      }
+      for (const p of b.payments) {
+        g.payments.push(p)
+        g.pendingCents += p.amountCents
+        g.latestAt = Math.max(g.latestAt, p._creationTime)
+        if (p.method === "mobile") g.hasMobile = true
+        if (!g.requestedByNames.includes(p.requestedByName)) {
+          g.requestedByNames.push(p.requestedByName)
+        }
+        const mt = g.methodTotals.find((m) => m.method === p.method)
+        if (mt !== undefined) mt.cents += p.amountCents
+        else g.methodTotals.push({ method: p.method, cents: p.amountCents })
       }
     }
-    return out
+    return [...map.values()]
   }, [pending])
 
   const waiters = React.useMemo(() => {
-    const set = new Set(rows.map((r) => r.waiterName))
+    const set = new Set(groups.map((g) => g.waiterName))
     return [...set].sort((a, b) => a.localeCompare(b))
-  }, [rows])
+  }, [groups])
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase()
-    return rows.filter((r) => {
-      if (methodFilter !== "all" && r.method !== methodFilter) return false
-      if (waiterFilter !== "all" && r.waiterName !== waiterFilter) return false
+    return groups.filter((g) => {
+      if (waiterFilter !== "all" && g.waiterName !== waiterFilter) return false
+      if (methodFilter !== "all" && !g.methodTotals.some((m) => m.method === methodFilter)) {
+        return false
+      }
       if (!q) return true
       const hay = [
-        r.billNumber,
-        r.customerName ?? "",
-        r.tableNumber ?? "",
-        r.tableName ?? "",
-        r.section ?? "",
-        r.waiterName,
-        r.requestedByName,
-        r.payerName ?? "",
-        r.referenceCode ?? "",
+        g.billNumber,
+        g.customerName ?? "",
+        g.tableNumber ?? "",
+        g.tableName ?? "",
+        g.section ?? "",
+        g.waiterName,
+        ...g.requestedByNames,
+        ...g.payments.flatMap((p) => [p.payerName ?? "", p.referenceCode ?? ""]),
       ]
         .join(" ")
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [rows, query, methodFilter, waiterFilter])
+  }, [groups, query, methodFilter, waiterFilter])
 
   // Client-side clash hint — the server still does the authoritative check.
-  const codeClash = (key: string, code: string): boolean => {
+  const codeClash = (billId: string, code: string): boolean => {
     const c = code.trim().toUpperCase()
     if (!c) return false
-    // A stored referenceCode on ANY other payment row clashes
-    for (const r of rows) {
-      if (rowKey(r.billId, r._id) !== key && r.referenceCode?.trim().toUpperCase() === c) {
+    // Same code typed into another bill's inputs
+    for (const [k, v] of Object.entries(mpesaInfo)) {
+      if (k !== billId && v.code.trim().toUpperCase() === c) return true
+    }
+    // A code already stored on any pending payment of ANOTHER bill
+    for (const g of groups) {
+      if (g.billId === billId) continue
+      if (
+        g.payments.some(
+          (p) => p.referenceCode?.trim().toUpperCase() === c,
+        )
+      ) {
         return true
       }
-    }
-    // Another row's typed code clashes
-    for (const [k, v] of Object.entries(mpesaInfo)) {
-      if (k !== key && v.code.trim().toUpperCase() === c) return true
     }
     return false
   }
 
-  const setMpesa = (key: string, patch: Partial<MpesaEntry>) => {
+  const setMpesa = (billId: string, patch: Partial<MpesaEntry>) => {
     setMpesaInfo((prev) => {
-      const cur = prev[key] ?? { code: "", time: "" }
+      const cur = prev[billId] ?? { code: "", time: "" }
       return {
         ...prev,
-        [key]: {
+        [billId]: {
           code: patch.code ?? cur.code,
           time: patch.time ?? cur.time,
         },
@@ -182,37 +217,38 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
     })
   }
 
-  const confirm = async (row: PendingPayment) => {
-    const key = rowKey(row.billId, row._id)
-    const isMobile = row.method === "mobile"
+  const confirm = async (g: BillGroup) => {
+    const key = g.billId
     const info = mpesaInfo[key] ?? { code: "", time: "" }
     const code = info.code.trim().toUpperCase()
     const time = info.time.trim()
 
-    if (isMobile) {
+    if (g.hasMobile) {
       if (!code || !time) {
-        toast.error("Enter the M-Pesa code and time to confirm.")
+        toast.error("Enter the M-Pesa code and time to confirm this bill.")
         return
       }
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      if (!TIME_24H.test(time)) {
         toast.error("Enter the M-Pesa time in 24h HH:MM format.")
         return
       }
       if (codeClash(key, code)) {
-        toast.error(`M-Pesa code ${code} is already used on another payment.`)
+        toast.error(`M-Pesa code ${code} is already used on another bill.`)
         return
       }
     }
 
-    setBusyKey(key)
+    setBusyBillId(g.billId)
     try {
+      // No paymentId/methods — confirms EVERY pending payment on the bill.
       await confirmBillPayment({
         sessionToken,
-        billId: row.billId,
-        paymentId: row._id,
-        ...(isMobile ? { referenceCode: code, transactionAt: time } : {}),
+        billId: g.billId,
+        ...(g.hasMobile
+          ? { referenceCode: code, transactionAt: time }
+          : {}),
       })
-      void printBillSlipById(convex, row.billId, sessionToken, "receipt").catch(
+      void printBillSlipById(convex, g.billId, sessionToken, "receipt").catch(
         () => {},
       )
       setMpesaInfo((prev) => {
@@ -220,11 +256,11 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
         delete next[key]
         return next
       })
-      toast.success(`${row.billNumber} — payment confirmed`)
+      toast.success(`${g.billNumber} — bill confirmed`)
     } catch (cause) {
       toast.error(errorText(cause))
     } finally {
-      setBusyKey(null)
+      setBusyBillId(null)
     }
   }
 
@@ -232,17 +268,19 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
     return <p className="p-6 text-sm text-muted-foreground">Loading…</p>
   }
 
-  const hasFilters = query !== "" || methodFilter !== "all" || waiterFilter !== "all"
+  const hasFilters =
+    query !== "" || methodFilter !== "all" || waiterFilter !== "all"
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700">
         Verify the money actually arrived (drawer, card terminal, M-Pesa SMS),
-        then tap Confirm. M-Pesa needs the SMS code + time.
+        then tap Confirm — one confirm settles the whole bill. M-Pesa needs
+        the SMS code + time.
       </p>
 
       {/* Search + filters */}
-      {rows.length > 0 ? (
+      {groups.length > 0 ? (
         <div className="flex flex-col gap-2">
           <div className="relative">
             <IconSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
@@ -303,13 +341,13 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
         </div>
       ) : null}
 
-      {rows.length === 0 ? (
+      {groups.length === 0 ? (
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           No payments waiting for confirmation.
         </p>
       ) : filtered.length === 0 ? (
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No payments match the current search/filters.
+          No bills match the current search/filters.
           {hasFilters ? (
             <button
               type="button"
@@ -326,76 +364,88 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          {filtered.map((p) => {
-            const style = METHOD_STYLE[p.method] ?? METHOD_STYLE.other
-            const Icon = METHOD_ICON[p.method]
-            const key = rowKey(p.billId, p._id)
-            const busy = busyKey === key
-            const isMobile = p.method === "mobile"
+          {filtered.map((g) => {
+            const busy = busyBillId === g.billId
+            const key = g.billId
             const info = mpesaInfo[key] ?? { code: "", time: "" }
-            const clash = isMobile && codeClash(key, info.code)
-            const timeValid = /^([01]\d|2[0-3]):[0-5]\d$/.test(info.time)
-            const mpesaReady =
-              !isMobile ||
+            const clash = g.hasMobile && codeClash(key, info.code)
+            const timeValid = TIME_24H.test(info.time)
+            const ready =
+              !g.hasMobile ||
               (info.code.trim() !== "" && timeValid && !clash)
             const who =
-              p.customerName ??
-              (p.tableNumber
-                ? `Table ${p.tableNumber}${p.tableName ? ` · ${p.tableName}` : ""}${p.section ? ` · ${p.section}` : ""}`
-                : p.type.replace("_", " ").toUpperCase())
+              g.customerName ??
+              (g.tableNumber
+                ? `Table ${g.tableNumber}${g.tableName ? ` · ${g.tableName}` : ""}${g.section ? ` · ${g.section}` : ""}`
+                : g.type.replace("_", " ").toUpperCase())
+            const primaryMethod = g.methodTotals[0]?.method ?? "other"
+            const PrimaryIcon =
+              METHOD_ICON[primaryMethod] ?? IconDeviceMobile
             return (
               <div
                 key={key}
                 className="flex flex-col gap-2.5 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:items-center sm:gap-3"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
-                  {Icon ? (
-                    <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-                  ) : null}
+                  <PrimaryIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-base font-black tracking-tight">
-                        {p.waiterName}
+                        {g.waiterName}
                       </span>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          "px-2 py-0.5 text-[10px] font-black tracking-wide",
-                          style.className,
-                        )}
-                      >
-                        {style.label}
-                      </Badge>
+                      <span className="truncate text-sm font-bold text-muted-foreground">
+                        {who}
+                      </span>
+                      {g.methodTotals.map((m) => {
+                        const style =
+                          METHOD_STYLE[m.method] ?? METHOD_STYLE.other
+                        return (
+                          <Badge
+                            key={m.method}
+                            variant="outline"
+                            className={cn(
+                              "px-2 py-0.5 text-[10px] font-black tracking-wide",
+                              style.className,
+                            )}
+                          >
+                            {style.label} {formatCents(m.cents)}
+                          </Badge>
+                        )
+                      })}
                     </div>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-muted-foreground">
-                      <span className="font-semibold">{who}</span>
-                      <span className="font-mono">{p.billNumber}</span>
-                      {p.tableNumber ? (
+                      <span className="font-mono">{g.billNumber}</span>
+                      {g.tableNumber ? (
                         <span className="flex items-center gap-1">
                           <IconArmchair className="size-3" />
-                          T{p.tableNumber}
-                          {p.section ? ` (${p.section})` : ""}
+                          T{g.tableNumber}
+                          {g.section ? ` (${g.section})` : ""}
                         </span>
                       ) : null}
-                      <span>sent by {p.requestedByName}</span>
-                      <span>{formatDateTime(p._creationTime)}</span>
-                      {p.referenceCode ? (
+                      <span>
+                        sent by {g.requestedByNames.join(", ")}
+                      </span>
+                      <span>{formatDateTime(g.latestAt)}</span>
+                      {g.payments.some((p) => p.referenceCode) ? (
                         <span className="font-mono text-violet-700">
-                          ref {p.referenceCode}
+                          ref{" "}
+                          {g.payments
+                            .map((p) => p.referenceCode)
+                            .filter(Boolean)
+                            .join(", ")}
                         </span>
                       ) : null}
                     </p>
-
                   </div>
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <span className="text-base font-black tabular-nums">
-                    {formatCents(p.amountCents)}
+                    {formatCents(g.pendingCents)}
                   </span>
 
-                  {/* M-Pesa verification — code + 24h time, required */}
-                  {isMobile ? (
+                  {/* M-Pesa verification — one code + 24h time per bill */}
+                  {g.hasMobile ? (
                     <>
                       <input
                         value={info.code}
@@ -409,17 +459,23 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
                         autoComplete="off"
                         spellCheck={false}
                         className={cn(
-                          "h-10 w-32 rounded-lg border-2 border-emerald-500 bg-white px-2.5 text-center font-mono text-sm font-black uppercase tracking-wider text-zinc-900 placeholder:font-sans placeholder:font-semibold placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-400 transition-colors hover:border-orange-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30",
-                          clash && "border-rose-500 hover:border-rose-500 focus:border-rose-500",
+                          "h-10 w-32 rounded-lg border-2 bg-white px-2.5 text-center font-mono text-sm font-black uppercase tracking-wider text-zinc-900 placeholder:font-sans placeholder:font-semibold placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-400 transition-colors hover:border-orange-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30",
+                          "border-emerald-500",
+                          clash &&
+                            "border-rose-500 hover:border-rose-500 focus:border-rose-500",
                         )}
                       />
                       <input
                         value={info.time}
                         onChange={(e) => {
                           // Force 24h HH:MM — digits only, colon auto-inserted.
-                          const d = e.target.value.replace(/\D/g, "").slice(0, 4)
+                          const d = e.target.value
+                            .replace(/\D/g, "")
+                            .slice(0, 4)
                           const formatted =
-                            d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d
+                            d.length > 2
+                              ? `${d.slice(0, 2)}:${d.slice(2)}`
+                              : d
                           setMpesa(key, { time: formatted })
                         }}
                         placeholder="HH:MM"
@@ -442,11 +498,11 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
                   ) : null}
 
                   <Button
-                    className={cn("font-black text-white", style.className)}
-                    disabled={busy || !mpesaReady}
-                    onClick={() => void confirm(p)}
+                    className={cn("font-black text-white", METHOD_STYLE[primaryMethod]?.className ?? METHOD_STYLE.other.className)}
+                    disabled={busy || !ready}
+                    onClick={() => void confirm(g)}
                   >
-                    {busy ? "…" : "Confirm"}
+                    {busy ? "…" : "Confirm Bill"}
                   </Button>
                 </div>
               </div>
