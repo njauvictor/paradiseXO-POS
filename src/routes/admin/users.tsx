@@ -2,8 +2,14 @@ import { useQuery } from 'convex/react'
 import { DataTable } from '#/components/data-table'
 import { api } from '../../../convex/_generated/api'
 import { createFileRoute } from '@tanstack/react-router'
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute('/admin/users')({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.staff.listAccounts, {}),
+    ]),
   component: RouteComponent,
 })
 

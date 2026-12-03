@@ -29,8 +29,14 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/documents")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.ops.listDocuments, { limit: 300 }),
+    ]),
   component: RouteComponent,
 })
 

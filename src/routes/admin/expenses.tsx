@@ -30,8 +30,15 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/expenses")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.ops.listExpenses, { limit: 300 }),
+      () => convex.query(api.ops.listExpenseCategories, {}),
+    ]),
   component: RouteComponent,
 })
 

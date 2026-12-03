@@ -13,8 +13,14 @@ import { Toaster } from '@/components/ui/sonner'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { requireAdmin } from '#/lib/server/admin-auth'
 import { DeviceGate } from '#/components/DeviceGate'
+import { convex } from '#/lib/convexClient'
+import { prefetchQueries } from '#/lib/prefetch'
 
 export const Route = createFileRoute('/admin')({
+  loader: () =>
+    // Warm the staff profile — every admin page gates its data queries on
+    // this role, so resolving it up front removes a serial round-trip.
+    prefetchQueries([() => convex.query(api.staff.myProfile, {})]),
   beforeLoad: async () => {
     try {
       const admin = await requireAdmin()

@@ -33,9 +33,16 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 import { cn } from "#/lib/utils"
 
 export const Route = createFileRoute("/admin/allowed-devices/")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.devices.listDevices, {}),
+      () => convex.query(api.devices.listAssignableStaff, {}),
+    ]),
   component: RouteComponent,
 })
 

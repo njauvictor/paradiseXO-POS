@@ -24,8 +24,15 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "#/lib/utils"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/shifts")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.shifts.listShifts, { limit: 1000 }),
+      () => convex.query(api.staff.listAccounts, {}),
+    ]),
   component: RouteComponent,
 })
 

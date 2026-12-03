@@ -52,8 +52,14 @@ import {
 } from "@tabler/icons-react"
 import type { Icon } from "@tabler/icons-react"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/accounting")({
+  loader: () =>
+    prefetchQueries([
+      () => { const b = dateHourBounds(DEFAULT_DATE_HOUR); return convex.query(api.accounting.accountingReport, { from: b.after, to: b.before }) },
+    ]),
   component: RouteComponent,
 })
 

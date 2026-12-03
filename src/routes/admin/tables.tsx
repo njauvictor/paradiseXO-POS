@@ -37,8 +37,15 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/tables")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.tables.listTables, {}),
+      () => convex.query(api.sections.listSections, { includeInactive: true }),
+    ]),
   component: RouteComponent,
 })
 

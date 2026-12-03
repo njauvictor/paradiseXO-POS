@@ -52,8 +52,16 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/purchases")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.purchases.listPurchases, { limit: 300 }),
+      () => convex.query(api.purchases.listSuppliers, {}),
+      () => convex.query(api.catalog.listProducts, { includeInactive: false }),
+    ]),
   component: RouteComponent,
 })
 

@@ -36,8 +36,15 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/mpesa")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.mpesa.listMpesaTransactions, { limit: 400 }),
+      () => convex.query(api.bills.listOpenBills, {}),
+    ]),
   component: RouteComponent,
 })
 

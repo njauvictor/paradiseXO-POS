@@ -48,8 +48,18 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DailyStockRegister } from "#/components/admin/DailyStockRegister"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/stock")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.stock.listStock, {}),
+      () => convex.query(api.purchases.listPurchases, { limit: 200 }),
+      () => convex.query(api.stock.stockMovements, { limit: 300 }),
+      () => convex.query(api.stock.listStockCounts, { limit: 300 }),
+      () => convex.query(api.catalog.listProducts, { includeInactive: false }),
+    ]),
   component: RouteComponent,
 })
 

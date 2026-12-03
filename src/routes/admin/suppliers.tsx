@@ -28,8 +28,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/suppliers")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.purchases.listSuppliers, { includeInactive: true }),
+    ]),
   component: RouteComponent,
 })
 

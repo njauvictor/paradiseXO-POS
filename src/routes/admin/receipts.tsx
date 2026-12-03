@@ -8,8 +8,14 @@ import type {EntityColumnDef} from "#/components/admin/EntityTable";
 import { formatDateTime } from "#/lib/format"
 import { Badge } from "@/components/ui/badge"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/receipts")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.ops.listReceipts, { limit: 300 }),
+    ]),
   component: RouteComponent,
 })
 

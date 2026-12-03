@@ -46,8 +46,18 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/orders")({
+  loader: () =>
+    prefetchQueries([
+      () => { const b = dateHourBounds(DEFAULT_DATE_HOUR); return convex.query(api.orders.listOrders, { limit: hasDateHourFilter(DEFAULT_DATE_HOUR) ? 1000 : 300, createdAfter: b.after, createdBefore: b.before }) },
+      () => convex.query(api.staff.listAccounts, {}),
+      () => convex.query(api.tables.listTables, {}),
+      () => convex.query(api.sections.listSections, {}),
+      () => convex.query(api.catalog.listProducts, { includeInactive: false }),
+    ]),
   component: RouteComponent,
 })
 

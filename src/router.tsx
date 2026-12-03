@@ -6,7 +6,12 @@ export function getRouter() {
     routeTree,
     scrollRestoration: true,
     defaultPreload: 'intent',
-    defaultPreloadStaleTime: 0,
+    // Loaders only warm the Convex query cache — useQuery subscriptions stay
+    // live regardless — so re-running them on every hover/navigation is
+    // wasted bandwidth on slow connections. Keep prefetches fresh for a
+    // minute instead of zero.
+    defaultPreloadStaleTime: 60_000,
+    defaultStaleTime: 60_000,
   })
 
   return router

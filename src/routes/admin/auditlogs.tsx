@@ -31,8 +31,15 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/auditlogs")({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.audit.listAuditActions, {}),
+      () => { const b = dateHourBounds(DEFAULT_DATE_HOUR); return convex.query(api.audit.listAuditLogs, { from: b.after, to: b.before, limit: 1000 }) },
+    ]),
   component: RouteComponent,
 })
 

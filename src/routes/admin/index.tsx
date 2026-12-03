@@ -1,22 +1,17 @@
-import { lazy, Suspense } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-
-const AdminPanel = lazy(() =>
-  import('#/components/AdminPanel').then((m) => ({ default: m.AdminPanel })),
-)
+import { api } from '../../../convex/_generated/api'
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
+import { AdminPanel } from '#/components/AdminPanel'
 
 export const Route = createFileRoute('/admin/')({
+  loader: () =>
+    prefetchQueries([
+      () => convex.query(api.admin.dashboard, {}),
+    ]),
   component: RouteComponent,
 })
 
 function RouteComponent() {
-  return (
-    <Suspense
-      fallback={
-        <p className="p-6 text-sm text-muted-foreground">Loading…</p>
-      }
-    >
-      <AdminPanel />
-    </Suspense>
-  )
+  return <AdminPanel />
 }

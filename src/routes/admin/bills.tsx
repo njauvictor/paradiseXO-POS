@@ -63,8 +63,17 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createFileRoute } from "@tanstack/react-router"
+import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 
 export const Route = createFileRoute("/admin/bills")({
+  loader: () =>
+    prefetchQueries([
+      () => { const b = dateHourBounds(DEFAULT_DATE_HOUR); return convex.query(api.bills.listAllBills, { limit: hasDateHourFilter(DEFAULT_DATE_HOUR) ? 1000 : 500, createdAfter: b.after, createdBefore: b.before }) },
+      () => convex.query(api.staff.listAccounts, {}),
+      () => convex.query(api.tables.listTables, {}),
+      () => convex.query(api.sections.listSections, {}),
+    ]),
   component: RouteComponent,
 })
 

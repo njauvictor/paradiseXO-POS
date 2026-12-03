@@ -3,28 +3,26 @@ import { PosShell } from "#/components/pos/PosShell"
 import { DeviceGate } from "#/components/DeviceGate"
 import { api } from "../../../convex/_generated/api"
 import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 import { getPosOperator } from "#/lib/posOperator"
 
 export const Route = createFileRoute("/waiter")({
-  loader: async () => {
+  loader: () => {
     if (typeof window === "undefined") return
     const token = getPosOperator()?.sessionToken
     if (token === undefined) return
-    void convex
-      .query(api.catalog.posCategories, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.catalog.posProducts, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.tables.listTables, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.orders.myOrders, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.bills.listOpenBills, { sessionToken: token })
-      .catch(() => {})
+    // Warm every query the waiter station renders — catalog, tables,
+    // orders, bills and incoming transfers — so screens mount with data.
+    return prefetchQueries([
+      () => convex.query(api.catalog.posCategories, { sessionToken: token }),
+      () => convex.query(api.catalog.posProducts, { sessionToken: token }),
+      () => convex.query(api.tables.listTables, { sessionToken: token }),
+      () => convex.query(api.orders.myOrders, { sessionToken: token }),
+      () => convex.query(api.bills.listOpenBills, { sessionToken: token }),
+      () => convex.query(api.bills.listMyPendingBillTransfers, {
+        sessionToken: token,
+      }),
+    ])
   },
   component: RouteComponent,
 })

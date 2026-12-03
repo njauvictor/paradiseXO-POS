@@ -4,28 +4,33 @@ import { PosShell } from "#/components/pos/PosShell"
 import { DeviceGate } from "#/components/DeviceGate"
 import { api } from "../../../convex/_generated/api"
 import { convex } from "#/lib/convexClient"
+import { prefetchQueries } from "#/lib/prefetch"
 import { getPosOperator } from "#/lib/posOperator"
 
 export const Route = createFileRoute("/counter")({
-  loader: async () => {
+  loader: () => {
     if (typeof window === "undefined") return
     const token = getPosOperator()?.sessionToken
     if (token === undefined) return
-    void convex
-      .query(api.catalog.posCategories, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.catalog.posProducts, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.orders.counterQueue, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.sales.resolveStats, { sessionToken: token })
-      .catch(() => {})
-    void convex
-      .query(api.bills.listOpenBills, { sessionToken: token })
-      .catch(() => {})
+    // Warm every query the counter station renders — PosShell badges,
+    // dispatch queue, catalog and the confirm screen — so screens mount
+    // with data instead of spinners.
+    return prefetchQueries([
+      () => convex.query(api.catalog.posCategories, { sessionToken: token }),
+      () => convex.query(api.catalog.posProducts, { sessionToken: token }),
+      () => convex.query(api.orders.counterQueue, { sessionToken: token }),
+      () => convex.query(api.sales.resolveStats, { sessionToken: token }),
+      () => convex.query(api.bills.listOpenBills, { sessionToken: token }),
+      () => convex.query(api.sales.pendingBillPayments, { sessionToken: token }),
+      () => convex.query(api.sales.listReturnRequests, {
+        sessionToken: token,
+        status: "pending" as const,
+        limit: 100,
+      }),
+      () => convex.query(api.orders.listWastageRequests, {
+        sessionToken: token,
+      }),
+    ])
   },
   component: RouteComponent,
 })
