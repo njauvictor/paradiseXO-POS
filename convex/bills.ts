@@ -92,8 +92,8 @@ function sumBillOrders(orders: Doc<"orders">[]) {
 }
 
 // Money on an order's sale: completed total, pending total, and the amount
-// still chargeable. Payable mirrors billPayableSales — any live order
-// (open/sent/dispatched) with a completed sale can be paid.
+// still chargeable. Payable mirrors billPayableSales — only dispatched
+// orders with a completed sale can be paid.
 async function orderMoney(
   ctx: QueryCtx | MutationCtx,
   order: Doc<"orders">,
@@ -103,12 +103,10 @@ async function orderMoney(
     .withIndex("by_order", (q) => q.eq("orderId", order._id))
     .unique();
   if (sale === null) {
-    const settleable =
-      order.status !== "closed" && order.status !== "cancelled";
     return {
       paidCents: 0,
       pendingCents: 0,
-      payableCents: settleable ? order.totalCents : 0,
+      payableCents: order.status === "dispatched" ? order.totalCents : 0,
     };
   }
   const payments = await ctx.db
@@ -122,9 +120,7 @@ async function orderMoney(
     .filter((p) => p.status === "pending")
     .reduce((s, p) => s + p.amountCents, 0);
   const settleable =
-    order.status !== "closed" &&
-    order.status !== "cancelled" &&
-    sale.status === "completed";
+    order.status === "dispatched" && sale.status === "completed";
   const payableCents = settleable
     ? Math.max(0, sale.totalCents - paidCents - pendingCents)
     : 0;
@@ -1286,7 +1282,7 @@ export const listAllBills = query({
         }
         paidCents += orderPaid;
         pendingCents += orderPending;
-        if (o.status !== "closed" && o.status !== "cancelled") {
+        if (o.status === "dispatched") {
           const sale = await ctx.db
             .query("sales")
             .withIndex("by_order", (q) => q.eq("orderId", o._id))
@@ -1366,7 +1362,7 @@ export const billPaymentQueue = query({
       let remainingCents = 0;
       let pendingCents = 0;
       for (const o of orders) {
-        if (o.status === "closed" || o.status === "cancelled") continue;
+        if (o.status !== "dispatched") continue;
         const sale = await ctx.db
           .query("sales")
           .withIndex("by_order", (q) => q.eq("orderId", o._id))

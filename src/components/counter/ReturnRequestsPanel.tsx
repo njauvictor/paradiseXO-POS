@@ -1,11 +1,12 @@
 import * as React from "react"
-import { useMutation, useQuery } from "convex/react"
+import { useConvex, useMutation, useQuery } from "convex/react"
 import { toast } from "sonner"
 import { IconArmchair, IconUser } from "@tabler/icons-react"
 
 import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import { formatCents } from "#/lib/format"
+import { printBillSlipById } from "#/lib/slipPrint"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -56,6 +57,7 @@ export function ReturnRequestsPanel({
       : "skip",
   ) as ReturnRequest[] | undefined
 
+  const convex = useConvex()
   const confirmReturn = useMutation(api.sales.confirmReturnRequest)
   const [returnQty, setReturnQty] = React.useState<
     Record<string, Record<string, string | undefined> | undefined>
@@ -96,6 +98,11 @@ export function ReturnRequestsPanel({
           ? `${req.orderNumber} — return confirmed, bill updated`
           : `${req.orderNumber} — return rejected`,
       )
+      if (approve && req.billId !== undefined) {
+        void printBillSlipById(convex, req.billId, sessionToken, "receipt").catch(
+          () => {},
+        )
+      }
     } catch (cause) {
       toast.error(errorText(cause))
     } finally {

@@ -148,13 +148,21 @@ export function OrderItemActionDialog({
     setPending(true)
     try {
       if (mode === "waste") {
-        await wasteItem({
+        const res = await wasteItem({
           sessionToken,
           orderId: order._id,
           itemId: item._id,
           quantity: qty < item.quantity ? qty : undefined,
           explanation: explanation.trim(),
         })
+        toast.success(
+          res.pendingApproval
+            ? "Wastage reported — counter must confirm, then a manager approves"
+            : `${meta.verb} ${qty} × ${item.productName}`,
+        )
+        onOpenChange(false)
+        onDone?.()
+        return
       } else if (mode === "cancel") {
         if (order.status === "open") {
           if (qty >= item.quantity) {

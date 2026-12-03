@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { anyApi } from "convex/server";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -44,6 +45,9 @@ const PAY_ROLES: Role[] = [
   "admin",
   "super-admin",
 ];
+// Wastage applies immediately only for manager and above — everyone else
+// files a request the counter confirms and a manager approves.
+const WASTE_APPROVE_ROLES: Role[] = ["manager", "admin", "super-admin"];
 
 const orderTypeValidator = v.union(
   v.literal("dine_in"),
@@ -628,7 +632,7 @@ export const wasteOrder = mutation({
     orderId: v.id("orders"),
     explanation: v.string(),
   },
-  returns: v.null(),
+  returns: v.object({ pendingApproval: v.boolean() }),
   handler: async (ctx, args) => {
     const actor = await resolveActor(ctx, args.sessionToken);
     requireRole(actor, ORDER_ROLES);
@@ -650,6 +654,51 @@ export const wasteOrder = mutation({
       throw new ConvexError("This order belongs to another waiter");
     }
 
+    if (!WASTE_APPROVE_ROLES.includes(actor.staff.role)) {
+      // Floor staff can't apply wastage — file a request. The counter
+      // confirms the goods are physically gone, a manager approves.
+      const dup = await ctx.db
+        .query("wastageRequests")
+        .withIndex("by_order", (q) => q.eq("orderId", order._id))
+        .collect();
+      if (
+        dup.some(
+          (r) =>
+            (r.status === "pending" || r.status === "confirmed") &&
+            r.itemId === undefined,
+        )
+      ) {
+        throw new ConvexError("A wastage request for this order is already awaiting approval");
+      }
+      const reqId = await ctx.db.insert("wastageRequests", {
+        orderId: order._id,
+        explanation,
+        billId: order.billId,
+        status: "pending",
+        requestedByStaffId: actor.staff._id,
+      });
+      if (order.billId !== undefined) {
+        await logBillEvent(ctx, {
+          billId: order.billId,
+          orderId: order._id,
+          type: "wastage_requested",
+          staffId: actor.staff._id,
+          summary: `${order.orderNumber} wastage reported · ${explanation}`,
+        });
+      }
+      await logAudit(ctx, actor, {
+        action: "wastage.requested",
+        category: "order",
+        tags: ["wastage"],
+        severity: "warning",
+        summary: `${order.orderNumber} wastage reported · ${explanation}`,
+        resourceType: "wastageRequests",
+        resourceId: reqId,
+        metadata: { orderId: order._id, billId: order.billId, explanation },
+      });
+      return { pendingApproval: true };
+    }
+
     const shift = await getOpenShift(ctx, actor.staff._id);
     const items = await ctx.db
       .query("orderItems")
@@ -661,6 +710,17 @@ export const wasteOrder = mutation({
       .query("sales")
       .withIndex("by_order", (q) => q.eq("orderId", order._id))
       .unique();
+    if (sale !== null) {
+      const pays = await ctx.db
+        .query("payments")
+        .withIndex("by_sale", (q) => q.eq("saleId", sale._id))
+        .collect();
+      if (pays.some((p) => p.status === "completed")) {
+        throw new ConvexError(
+          "Order already has payments — use return/refund instead",
+        );
+      }
+    }
 
     if (order.status === "dispatched") {
       // Stock was already debited as "sale" at dispatch.
@@ -774,7 +834,7 @@ export const wasteOrder = mutation({
       resourceId: args.orderId,
       metadata: { billId: order.billId, explanation, totalCents: order.totalCents },
     });
-    return null;
+    return { pendingApproval: false };
   },
 });
 
@@ -788,7 +848,7 @@ export const wasteOrderItem = mutation({
     quantity: v.optional(v.number()),
     explanation: v.string(),
   },
-  returns: v.null(),
+  returns: v.object({ pendingApproval: v.boolean() }),
   handler: async (ctx, args) => {
     const actor = await resolveActor(ctx, args.sessionToken);
     requireRole(actor, ORDER_ROLES);
@@ -821,12 +881,77 @@ export const wasteOrderItem = mutation({
       throw new ConvexError(`Quantity must be between 0 and ${item.quantity}`);
     }
 
+    if (!WASTE_APPROVE_ROLES.includes(actor.staff.role)) {
+      // Floor staff can't apply wastage — file a request for counter
+      // confirmation and manager approval.
+      const dup = await ctx.db
+        .query("wastageRequests")
+        .withIndex("by_order", (q) => q.eq("orderId", order._id))
+        .collect();
+      if (
+        dup.some(
+          (r) =>
+            (r.status === "pending" || r.status === "confirmed") &&
+            r.itemId === args.itemId,
+        )
+      ) {
+        throw new ConvexError("A wastage request for this item is already awaiting approval");
+      }
+      const reqId = await ctx.db.insert("wastageRequests", {
+        orderId: order._id,
+        itemId: args.itemId,
+        quantity: qty,
+        productName: item.productName,
+        explanation,
+        billId: order.billId,
+        status: "pending",
+        requestedByStaffId: actor.staff._id,
+      });
+      if (order.billId !== undefined) {
+        await logBillEvent(ctx, {
+          billId: order.billId,
+          orderId: order._id,
+          type: "wastage_requested",
+          staffId: actor.staff._id,
+          summary: `${order.orderNumber} wastage reported · ${qty} × ${item.productName} — ${explanation}`,
+        });
+      }
+      await logAudit(ctx, actor, {
+        action: "wastage.requested",
+        category: "order",
+        tags: ["wastage"],
+        severity: "warning",
+        summary: `${order.orderNumber} wastage reported · ${qty} × ${item.productName} — ${explanation}`,
+        resourceType: "wastageRequests",
+        resourceId: reqId,
+        metadata: {
+          orderId: order._id,
+          itemId: args.itemId,
+          quantity: qty,
+          billId: order.billId,
+          explanation,
+        },
+      });
+      return { pendingApproval: true };
+    }
+
     const shift = await getOpenShift(ctx, actor.staff._id);
     const product = await ctx.db.get("products", item.productId);
     const sale = await ctx.db
       .query("sales")
       .withIndex("by_order", (q) => q.eq("orderId", order._id))
       .unique();
+    if (sale !== null) {
+      const pays = await ctx.db
+        .query("payments")
+        .withIndex("by_sale", (q) => q.eq("saleId", sale._id))
+        .collect();
+      if (pays.some((p) => p.status === "completed")) {
+        throw new ConvexError(
+          "Order already has payments — use return/refund instead",
+        );
+      }
+    }
 
     if (product !== null && product.trackStock) {
       const shotsPerUnit = item.shotsPerUnit ?? product.shotsPerUnit;
@@ -913,7 +1038,136 @@ export const wasteOrderItem = mutation({
         explanation,
       },
     });
+    return { pendingApproval: false };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Wastage approval workflow
+// ---------------------------------------------------------------------------
+
+// Counter+ confirms a reported wastage — the goods are physically verified
+// gone. Manager+ then approves, which applies the stock/totals changes.
+export const confirmWastageRequest = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    requestId: v.id("wastageRequests"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, DISPATCH_ROLES);
+    const req = await ctx.db.get("wastageRequests", args.requestId);
+    if (req === null) throw new ConvexError("Wastage request not found");
+    if (req.status !== "pending") {
+      throw new ConvexError(`Wastage request is already ${req.status}`);
+    }
+    await ctx.db.patch("wastageRequests", req._id, {
+      status: "confirmed",
+      confirmedByStaffId: actor.staff._id,
+    });
     return null;
+  },
+});
+
+// Manager+ approves (applies the wastage) or rejects a confirmed request.
+export const decideWastageRequest = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    requestId: v.id("wastageRequests"),
+    approve: v.boolean(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    const req = await ctx.db.get("wastageRequests", args.requestId);
+    if (req === null) throw new ConvexError("Wastage request not found");
+    if (req.status !== "confirmed") {
+      throw new ConvexError("Counter must confirm this wastage first");
+    }
+    if (args.approve) {
+      requireRole(actor, WASTE_APPROVE_ROLES);
+      // Re-run the same mutation as the approver — it re-validates current
+      // order state and applies stock/totals atomically.
+      if (req.itemId !== undefined) {
+        await ctx.runMutation(anyApi.orders.wasteOrderItem, {
+          sessionToken: args.sessionToken,
+          orderId: req.orderId,
+          itemId: req.itemId,
+          quantity: req.quantity,
+          explanation: req.explanation,
+        });
+      } else {
+        await ctx.runMutation(anyApi.orders.wasteOrder, {
+          sessionToken: args.sessionToken,
+          orderId: req.orderId,
+          explanation: req.explanation,
+        });
+      }
+      await ctx.db.patch("wastageRequests", req._id, {
+        status: "applied",
+        decidedByStaffId: actor.staff._id,
+        decidedAt: Date.now(),
+      });
+    } else {
+      requireRole(actor, DISPATCH_ROLES);
+      await ctx.db.patch("wastageRequests", req._id, {
+        status: "rejected",
+        decidedByStaffId: actor.staff._id,
+        decidedAt: Date.now(),
+      });
+    }
+    return null;
+  },
+});
+
+// Pending + counter-confirmed wastage requests for the approval panel.
+export const listWastageRequests = query({
+  args: {
+    sessionToken: v.optional(v.string()),
+    status: v.optional(
+      v.union(v.literal("pending"), v.literal("confirmed")),
+    ),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const actor = await resolveActor(ctx, args.sessionToken);
+    requireRole(actor, DISPATCH_ROLES);
+    const statuses =
+      args.status !== undefined ? [args.status] : (["pending", "confirmed"] as const);
+    const rows = [];
+    for (const s of statuses) {
+      rows.push(
+        ...(await ctx.db
+          .query("wastageRequests")
+          .withIndex("by_status", (q) => q.eq("status", s))
+          .order("desc")
+          .take(Math.min(args.limit ?? 100, 200))),
+      );
+    }
+    rows.sort((a, b) => b._creationTime - a._creationTime);
+    const result = [];
+    for (const r of rows) {
+      const order = await ctx.db.get("orders", r.orderId);
+      const bill =
+        r.billId !== undefined ? await ctx.db.get("bills", r.billId) : null;
+      const requester = await ctx.db.get("staffAccounts", r.requestedByStaffId);
+      const confirmer =
+        r.confirmedByStaffId !== undefined
+          ? await ctx.db.get("staffAccounts", r.confirmedByStaffId)
+          : null;
+      result.push({
+        ...r,
+        orderNumber: order?.orderNumber ?? "?",
+        tableNumber: order?.tableNumber,
+        customerName: order?.customerName ?? bill?.customerName,
+        billNumber: bill?.billNumber,
+        requestedByName:
+          requester?.displayName ?? requester?.username ?? "?",
+        confirmedByName: confirmer?.displayName ?? confirmer?.username,
+      });
+    }
+    return { viewerRole: actor.staff.role, requests: result };
   },
 });
 

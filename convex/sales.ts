@@ -412,8 +412,12 @@ export const takePayment = mutation({
     requireRole(actor, CONFIRM_ROLES);
     const order = await ctx.db.get("orders", args.orderId);
     if (order === null) throw new ConvexError("Order not found");
-    if (order.status === "closed" || order.status === "cancelled") {
-      throw new ConvexError(`Order is ${order.status} — can't take payment`);
+    if (order.status !== "dispatched") {
+      throw new ConvexError(
+        order.status === "closed" || order.status === "cancelled"
+          ? `Order is ${order.status} — can't take payment`
+          : "Order must be dispatched before payment",
+      );
     }
     // Counters settle only bills/orders they opened themselves.
     if (actor.staff.role === "counter") {
@@ -840,9 +844,9 @@ export async function billPayableSales(
     remaining: number;
   }[] = [];
   for (const o of orders) {
-    // Any live order is settleable — open (still being built), sent or
-    // dispatched. Closed/cancelled orders are skipped.
-    if (o.status === "closed" || o.status === "cancelled") continue;
+    // Only dispatched orders are settleable — a bill must be dispatched
+    // before any payment can be taken on it.
+    if (o.status !== "dispatched") continue;
     let sale = await ctx.db
       .query("sales")
       .withIndex("by_order", (q) => q.eq("orderId", o._id))
@@ -1443,10 +1447,23 @@ export const resolveStats = query({
 
     // Pending transaction counts across every confirm queue (cash, card,
     // M-Pesa payments + return requests) — powers the red alert badges.
-    const pendingPayments = await ctx.db
+    // Only payments on OPEN bills count — orphans left behind by direct
+    // settles, cancellations or voided sales would otherwise inflate the
+    // badge while the confirm queue shows nothing.
+    const pendingPaymentRows = await ctx.db
       .query("payments")
       .withIndex("by_status", (q) => q.eq("status", "pending"))
       .collect();
+    let pendingPayments = 0;
+    for (const p of pendingPaymentRows) {
+      if (p.saleId === undefined) continue;
+      const sale = await ctx.db.get("sales", p.saleId);
+      if (sale === null) continue;
+      const order = await ctx.db.get("orders", sale.orderId);
+      if (order?.billId === undefined) continue;
+      const bill = await ctx.db.get("bills", order.billId);
+      if (bill !== null && bill.status === "open") pendingPayments++;
+    }
     const pendingReturns = await ctx.db
       .query("returnRequests")
       .withIndex("by_status", (q) => q.eq("status", "pending"))
@@ -1454,7 +1471,7 @@ export const resolveStats = query({
 
     return {
       pendingBills,
-      pendingPayments: pendingPayments.length,
+      pendingPayments,
       pendingReturns: pendingReturns.length,
       resolvedToday: resolvedBillIds.size,
     };
@@ -1817,6 +1834,11 @@ export const requestReturn = mutation({
     const actor = await resolveActor(ctx, args.sessionToken);
     requireRole(actor, PAY_ROLES);
     const { sale, order } = await loadAdjustableSale(ctx, actor, args.saleId);
+    if (order.status === "closed") {
+      throw new ConvexError(
+        "Order already settled — use refund/void instead of a return",
+      );
+    }
     const validated = await validateReturnLines(ctx, order, args.items);
     const requestId = await ctx.db.insert("returnRequests", {
       orderId: order._id,
@@ -1951,6 +1973,11 @@ export const returnSaleItems = mutation({
     const actor = await resolveActor(ctx, args.sessionToken);
     requireRole(actor, CONFIRM_ROLES);
     const { sale, order } = await loadAdjustableSale(ctx, actor, args.saleId);
+    if (order.status === "closed") {
+      throw new ConvexError(
+        "Order already settled — use refund/void instead of a return",
+      );
+    }
     const shift = await getOpenShift(ctx, actor.staff._id);
     const result = await applyReturnItems(ctx, {
       sale,
@@ -2003,6 +2030,11 @@ export const editSaleItems = mutation({
       throw new ConvexError("Too many items in one edit");
     }
     const { sale, order } = await loadAdjustableSale(ctx, actor, args.saleId);
+    if (order.status === "closed") {
+      throw new ConvexError(
+        "Order already settled — use refund/void instead of a return",
+      );
+    }
     const shift = await getOpenShift(ctx, actor.staff._id);
     const reason = args.reason ?? "order edit";
 

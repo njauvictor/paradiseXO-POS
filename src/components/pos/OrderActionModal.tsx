@@ -147,12 +147,16 @@ export function OrderActionModal({
 
     setWastePending(true)
     try {
-      await wasteOrderMutation({
+      const res = await wasteOrderMutation({
         sessionToken,
         orderId: order._id,
         explanation: wasteExplanation.trim(),
       })
-      toast.success(`Order ${order.orderNumber} recorded as wastage (destroyed)`)
+      toast.success(
+        res.pendingApproval
+          ? `Wastage reported for ${order.orderNumber} — counter must confirm, then a manager approves`
+          : `Order ${order.orderNumber} recorded as wastage (destroyed)`,
+      )
       onOpenChange(false)
       onSuccess?.()
     } catch (err) {

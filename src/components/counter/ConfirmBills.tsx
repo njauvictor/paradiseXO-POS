@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "#/lib/utils"
 import { ReturnRequestsPanel } from "@/components/counter/ReturnRequestsPanel"
+import { WastageRequestsPanel } from "@/components/counter/WastageRequestsPanel"
 
 function errorText(cause: unknown): string {
   if (cause instanceof ConvexError) return String(cause.data)
@@ -519,6 +520,8 @@ export function ConfirmBills({ sessionToken }: { sessionToken?: string }) {
           <ReturnRequestsPanel sessionToken={sessionToken} />
         </div>
       ) : null}
+
+      <WastageRequestsPanel sessionToken={sessionToken} />
     </div>
   )
 }

@@ -242,6 +242,12 @@ export function PosBillCard({
   const remaining = Math.max(0, bill.totalCents - bill.paidCents - pendingCents)
   const isSettled = bill.status === "closed" || (bill.totalCents > 0 && remaining <= 0 && pendingCents === 0)
   const hasPending = pendingCents > 0
+  // Nothing is payable until at least one order on the bill is dispatched.
+  const awaitsDispatch =
+    bill.status === "open" &&
+    remaining > 0 &&
+    bill.payableCents !== undefined &&
+    bill.payableCents === 0
 
   // Helper: open the per-item action dialog (waste / return / cancel)
   function openItemAction(
@@ -418,12 +424,17 @@ export function PosBillCard({
           {onRequestPayment ? (
             <Button
               size="sm"
-              disabled={bill.status !== "open" || remaining <= 0}
+              disabled={
+                bill.status !== "open" ||
+                remaining <= 0 ||
+                awaitsDispatch
+              }
+              title={awaitsDispatch ? "Dispatch the order before settling" : undefined}
               onClick={() => onRequestPayment()}
               className="h-10 flex-[1.4] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black gap-1.5 cursor-pointer shadow-md shadow-emerald-950 active:scale-[0.98] disabled:opacity-40"
             >
               <IconCash className="size-4" />
-              <span>Settle</span>
+              <span>{awaitsDispatch ? "Awaits dispatch" : "Settle"}</span>
             </Button>
           ) : null}
         </div>
@@ -827,15 +838,24 @@ export function PosBillCard({
                 {onRequestPayment ? (
                   <Button
                     size="sm"
-                    disabled={bill.status !== "open" || remaining <= 0}
+                    disabled={
+                      bill.status !== "open" ||
+                      remaining <= 0 ||
+                      awaitsDispatch
+                    }
+                    title={
+                      awaitsDispatch
+                        ? "Dispatch the order before settling"
+                        : undefined
+                    }
                     onClick={() => {
                       setWideModalOpen(false)
                       onRequestPayment()
                     }}
-                    className="h-10 px-5 gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-black text-white cursor-pointer shadow-md shadow-emerald-950"
+                    className="h-10 px-5 gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-black text-white cursor-pointer shadow-md shadow-emerald-950 disabled:opacity-40"
                   >
                     <IconCash className="size-4" />
-                    Settle Bill
+                    {awaitsDispatch ? "Awaits dispatch" : "Settle Bill"}
                   </Button>
                 ) : null}
               </div>

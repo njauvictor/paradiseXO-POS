@@ -608,6 +608,32 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_order", ["orderId"]),
 
+  // Wastage requests — floor staff report destroyed stock; the counter
+  // confirms it physically, and a manager+ approves before stock/totals move.
+  wastageRequests: defineTable({
+    orderId: v.id("orders"),
+    // Set for single-item wastage; absent = whole order.
+    itemId: v.optional(v.id("orderItems")),
+    quantity: v.optional(v.number()),
+    productName: v.optional(v.string()), // snapshot for display
+    explanation: v.string(),
+    billId: v.optional(v.id("bills")),
+    // pending → confirmed (counter verified) → applied (manager approved)
+    // or rejected at either stage.
+    status: v.union(
+      v.literal("pending"),
+      v.literal("confirmed"),
+      v.literal("applied"),
+      v.literal("rejected"),
+    ),
+    requestedByStaffId: v.id("staffAccounts"),
+    confirmedByStaffId: v.optional(v.id("staffAccounts")),
+    decidedByStaffId: v.optional(v.id("staffAccounts")),
+    decidedAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_order", ["orderId"]),
+
   // PIN-verified POS session token (hash only — raw token never stored).
   posSessions: defineTable({
     tokenHash: v.string(),
